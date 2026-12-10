@@ -176,6 +176,127 @@ export interface MetricsSummary {
   sandboxesByStatus: Record<string, number>;
 }
 
+export type TelemetryLayer = "l1" | "l2" | "l3";
+export type TelemetryRange = "15m" | "1h" | "6h" | "24h";
+
+export interface AlertRuleItem {
+  name: string;
+  group: string;
+  layer: string;
+  severity: string;
+  state: "firing" | "pending" | "inactive" | string;
+  summary: string;
+  health: string;
+}
+
+export interface AlertsSummary {
+  firing: number;
+  pending: number;
+  total: number;
+  items: AlertRuleItem[];
+}
+
+export interface ScrapeTargetItem {
+  job: string;
+  instance: string;
+  layer: string;
+  health: string;
+  lastScrapeDurationMs: number;
+  lastError?: string;
+}
+
+export interface TargetsSummary {
+  up: number;
+  total: number;
+  items: ScrapeTargetItem[];
+}
+
+export interface SloSummary {
+  claimP95Ms: number | null;
+  claimP50Ms: number | null;
+  http5xxRate: number | null;
+  httpReqRate: number | null;
+  wsActive: number;
+  abnormalContainers: number;
+  oomKilledPods: number;
+  crashLoopPods: number;
+  pendingPods: number;
+  ttftP95Sec: number | null;
+  tpotP95Ms: number | null;
+  totalCostUsd: number;
+  totalInputTokens: number;
+  totalCacheReadTokens: number;
+  totalOutputTokens: number;
+  gatewayActiveRequests: number;
+  gatewayShedRequests: number;
+  snapshotP95Ms: number | null;
+  snapshotErrorsTotal: number;
+}
+
+export interface PodResourceMetric {
+  pod: string;
+  namespace: string;
+  sessionId?: string;
+  e2bSandboxId?: string;
+  cpuMillicores: number;
+  cpuLimitMillicores: number | null;
+  memoryBytes: number;
+  memoryLimitBytes: number | null;
+  memoryRatio: number | null;
+  restarts: number;
+}
+
+export interface VolumeMetric {
+  pvc: string;
+  namespace: string;
+  usedBytes: number;
+  capacityBytes: number;
+  usedRatio: number;
+  inodesUsed: number;
+  inodesTotal: number;
+  inodesRatio: number;
+}
+
+export interface ModelMetric {
+  model: string;
+  provider: string;
+  inputTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  ttftP95Sec: number | null;
+  tpotP95Ms: number | null;
+  costUsd: number;
+}
+
+export interface ObservabilitySummary {
+  available: boolean;
+  error?: string;
+  alerts: AlertsSummary;
+  targets: TargetsSummary;
+  slo: SloSummary;
+  podResourcesBySession: Record<string, PodResourceMetric>;
+  pods: PodResourceMetric[];
+  volumes: VolumeMetric[];
+  modelMetrics: ModelMetric[];
+}
+
+export interface TimeSeriesLine {
+  label: string;
+  unit: string;
+  points: Array<[number, number]>;
+}
+
+export interface TelemetryResponse {
+  available: boolean;
+  layer: TelemetryLayer;
+  range: TelemetryRange;
+  stepSec: number;
+  fetchedAt: string;
+  error?: string;
+  series: Record<string, TimeSeriesLine[]>;
+  summary: Record<string, unknown>;
+}
+
 export interface OpsOverviewResponse {
   fetchedAt: string;
   runtime: string;
@@ -187,6 +308,7 @@ export interface OpsOverviewResponse {
   usage: TenantUsageSummary | null;
   metrics: MetricsSummary;
   warmPool?: WarmPoolStatus | null;
+  observability?: ObservabilitySummary | null;
   recentActivity?: ActivityEntry[];
   agentGateway: AgentGatewayStatus;
   providers: CloudLlmProviderView[];

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Activity,
   ArrowUpRight,
+  Bell,
   Box,
   Cpu,
   Database,
@@ -16,15 +18,22 @@ import {
   saveConnectionConfig,
   type ConnectionConfig,
 } from "./api/client";
-import type { CreateSessionRequest, OpsOverviewResponse, SessionSummary } from "./api/types";
+import type {
+  CreateSessionRequest,
+  OpsOverviewResponse,
+  SessionSummary,
+  TelemetryLayer,
+} from "./api/types";
+import { AlertDrawer } from "./components/AlertDrawer";
 import { HistoryDrawer } from "./components/HistoryDrawer";
 import { LaunchSandboxModal } from "./components/LaunchSandboxModal";
 import { ModelsPage } from "./pages/ModelsPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { SandboxesPage } from "./pages/SandboxesPage";
 import { StorageAccessPage } from "./pages/StorageAccessPage";
+import { TelemetryPage } from "./pages/TelemetryPage";
 
-type TabKey = "overview" | "sandboxes" | "models" | "storage";
+type TabKey = "overview" | "sandboxes" | "telemetry" | "models" | "storage";
 type ThemeMode = "dark" | "light";
 
 const LS_THEME = "hub_console_theme";
@@ -46,6 +55,7 @@ export function App() {
   const api = useMemo(() => new HubApiClient(conn), [conn]);
 
   const [tab, setTab] = useState<TabKey>("overview");
+  const [telemetryLayer, setTelemetryLayer] = useState<TelemetryLayer>("l1");
   const [overview, setOverview] = useState<OpsOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -53,6 +63,7 @@ export function App() {
   const [launchOpen, setLaunchOpen] = useState(false);
   const [launchWorkspaceId, setLaunchWorkspaceId] = useState<string | undefined>(undefined);
   const [historySession, setHistorySession] = useState<SessionSummary | null>(null);
+  const [alertsOpen, setAlertsOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
 
   useEffect(() => {
@@ -113,6 +124,11 @@ export function App() {
     await refresh();
   };
 
+  const navigateToTelemetry = useCallback((layer: TelemetryLayer) => {
+    setTelemetryLayer(layer);
+    setTab("telemetry");
+  }, []);
+
   const activeCount = overview
     ? overview.sessions.filter((s) => s.status !== "terminated").length
     : undefined;
@@ -121,14 +137,25 @@ export function App() {
     : undefined;
   const snapshotCount = overview ? overview.workspaces.length : undefined;
 
+  const obs = overview?.observability;
+  const alertsFiring = obs?.alerts?.firing ?? 0;
+  const targetsUp = obs?.targets?.up ?? 0;
+  const targetsTotal = obs?.targets?.total ?? 0;
+
   const navItems: Array<{
     key: TabKey;
     label: string;
     icon: typeof LayoutDashboard;
-    count?: number;
+    count?: number | string;
   }> = [
     { key: "overview", label: "总览", icon: LayoutDashboard },
     { key: "sandboxes", label: "沙箱实例", icon: Box, count: activeCount },
+    {
+      key: "telemetry",
+      label: "可观测性",
+      icon: Activity,
+      count: obs?.available ? `${targetsUp}/${targetsTotal}` : undefined,
+    },
     { key: "models", label: "模型网关", icon: Cpu, count: callableModelCount },
     { key: "storage", label: "存储与接入", icon: Database, count: snapshotCount },
   ];
@@ -312,6 +339,29 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Clickable Alert & Scrape Health Pill */}
+            <button
+              type="button"
+              onClick={() => setAlertsOpen(true)}
+              className="inline-flex h-[30px] items-center gap-1.5 rounded-[7px] px-2.5 text-[11.5px] transition"
+              style={{
+                background: alertsFiring > 0 ? "var(--hc-err-soft)" : "var(--hc-surface-2)",
+                border: `1px solid ${alertsFiring > 0 ? "var(--hc-err)" : "var(--hc-border)"}`,
+                color: alertsFiring > 0 ? "var(--hc-err)" : "var(--hc-text-2)",
+                cursor: "pointer",
+              }}
+              title="查看 16 条告警规则与采集目标健康"
+            >
+              <Bell className="h-3 w-3" strokeWidth={1.8} />
+              <span className="hc-mono">
+                {obs?.available
+                  ? alertsFiring > 0
+                    ? `${alertsFiring} 告警`
+                    : `0 告警 · ${targetsUp}/${targetsTotal}`
+                  : "告警待连"}
+              </span>
+            </button>
+
             <div
               className="hidden h-[30px] items-center gap-1.5 rounded-[7px] px-2.5 text-[11.5px] sm:inline-flex"
               style={{
@@ -396,6 +446,7 @@ export function App() {
                     setLaunchOpen(true);
                   }}
                   onNavigateSandboxes={() => setTab("sandboxes")}
+                  onNavigateTelemetry={navigateToTelemetry}
                   onSnapshot={(s) =>
                     void runSessionAction(s, "触发快照", () => api.triggerSnapshot(s.sessionId))
                   }
@@ -409,6 +460,7 @@ export function App() {
               {tab === "sandboxes" && (
                 <SandboxesPage
                   sessions={overview.sessions}
+                  podResourcesBySession={overview.observability?.podResourcesBySession || {}}
                   api={api}
                   busyId={busyId}
                   onLaunch={() => {
@@ -431,13 +483,24 @@ export function App() {
                 />
               )}
 
+              {tab === "telemetry" && (
+                <TelemetryPage
+                  api={api}
+                  layer={telemetryLayer}
+                  onLayerChange={setTelemetryLayer}
+                  observability={overview.observability}
+                  grafanaUrl={overview.config.grafanaUrl}
+                />
+              )}
+
               {tab === "models" && (
                 <ModelsPage
                   agentGateway={overview.agentGateway}
-                  providers={overview.providers}
                   usage={overview.usage}
+                  observability={overview.observability}
                   api={api}
                   onRefresh={refresh}
+                  onNavigateTelemetry={navigateToTelemetry}
                   onToast={showToast}
                 />
               )}
@@ -451,6 +514,7 @@ export function App() {
                     setLaunchWorkspaceId(wsId);
                     setLaunchOpen(true);
                   }}
+                  onNavigateTelemetry={navigateToTelemetry}
                   onSaveConfig={(next) => {
                     saveConnectionConfig(next);
                     setConn(next);
@@ -482,6 +546,13 @@ export function App() {
         sessionTitle={historySession?.title}
         api={api}
         onClose={() => setHistorySession(null)}
+      />
+
+      <AlertDrawer
+        open={alertsOpen}
+        observability={overview?.observability}
+        prometheusUrl={overview?.config.prometheusUrl}
+        onClose={() => setAlertsOpen(false)}
       />
 
       {toast && (

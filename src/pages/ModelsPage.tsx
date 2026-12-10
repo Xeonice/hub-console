@@ -1,25 +1,21 @@
 import { useState } from "react";
-import {
-  CheckCircle2,
-  ExternalLink,
-  Plus,
-  RefreshCw,
-  Trash2,
-} from "lucide-react";
+import { Activity, ExternalLink, RefreshCw, ShieldCheck } from "lucide-react";
 import type { HubApiClient } from "../api/client";
 import type {
   AgentGatewayStatus,
-  CloudLlmProtocol,
-  CloudLlmProviderView,
+  ModelMetric,
+  ObservabilitySummary,
+  TelemetryLayer,
   TenantUsageSummary,
 } from "../api/types";
 
 interface Props {
   agentGateway: AgentGatewayStatus;
-  providers: CloudLlmProviderView[];
   usage: TenantUsageSummary | null;
+  observability?: ObservabilitySummary | null;
   api: HubApiClient;
   onRefresh: () => Promise<void>;
+  onNavigateTelemetry: (layer: TelemetryLayer) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
 
@@ -34,18 +30,49 @@ function splitModelVendor(id: string, ownedBy?: string): { shortName: string; ve
   return { shortName: id, vendor: ownedBy || "gateway" };
 }
 
-export function ModelsPage({ agentGateway, providers, usage, api, onRefresh, onToast }: Props) {
-  const [showForm, setShowForm] = useState(false);
-  const [id, setId] = useState("custom-cloud");
-  const [displayName, setDisplayName] = useState("Custom Provider");
-  const [protocol, setProtocol] = useState<CloudLlmProtocol>("openai-completions");
-  const [baseUrl, setBaseUrl] = useState("https://api.openai.com/v1");
-  const [apiKey, setApiKey] = useState("");
-  const [modelsText, setModelsText] = useState("gpt-5.4");
-  const [isDefault, setIsDefault] = useState(false);
+function fmtTokens(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
+  return String(n);
+}
+
+function fmtUsd(v: number): string {
+  if (v <= 0) return "$0.00";
+  if (v < 0.01) return `$${v.toFixed(5)}`;
+  return `$${v.toFixed(3)}`;
+}
+
+function matchModelMetric(modelId: string, metrics: ModelMetric[]): ModelMetric | undefined {
+  const exact = metrics.find((m) => m.model === modelId);
+  if (exact) return exact;
+  const slash = modelId.indexOf("/");
+  const short = slash > 0 ? modelId.slice(slash + 1) : modelId;
+  return metrics.find((m) => m.model === short || m.model.endsWith(`/${short}`));
+}
+
+export function ModelsPage({
+  agentGateway,
+  usage,
+  observability,
+  api,
+  onRefresh,
+  onNavigateTelemetry,
+  onToast,
+}: Props) {
   const [busy, setBusy] = useState(false);
 
   const callableModels = (agentGateway?.models || []).filter((m) => !m.id.includes("*"));
+  const slo = observability?.slo;
+  const modelMetrics = observability?.modelMetrics || [];
+
+  const totalInput = slo?.totalInputTokens ?? 0;
+  const totalCache = slo?.totalCacheReadTokens ?? 0;
+  const totalOutput = slo?.totalOutputTokens ?? 0;
+  const totalTokens = totalInput + totalCache + totalOutput;
+  const cacheHitPct =
+    totalInput + totalCache > 0
+      ? `${Math.round((totalCache / (totalInput + totalCache)) * 100)}%`
+      : "0%";
 
   const handleSync = async () => {
     setBusy(true);
@@ -60,64 +87,60 @@ export function ModelsPage({ agentGateway, providers, usage, api, onRefresh, onT
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const models = modelsText
-        .split(/[\n,]/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((mid) => ({ id: mid }));
-      const res = await api.upsertProvider(id.trim(), {
-        displayName: displayName.trim() || id.trim(),
-        protocol,
-        upstreamBaseUrl: baseUrl.trim(),
-        apiKey: apiKey.trim() || undefined,
-        models,
-        defaultModelId: models[0]?.id || "",
-        isDefault,
-        enabled: true,
-      });
-      setApiKey("");
-      setShowForm(false);
-      onToast(`已加密保存至 Hub Vault 并同步 ${res.sandboxSync?.synced ?? 0} 个运行中沙箱`);
-      await onRefresh();
-    } catch (err) {
-      onToast(`保存失败：${err instanceof Error ? err.message : String(err)}`, true);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleTest = async (pid: string) => {
-    setBusy(true);
-    try {
-      const res = await api.testProvider(pid);
-      onToast(res.ok ? `${pid}：${res.message}` : `${pid}：${res.message}`, !res.ok);
-    } catch (err) {
-      onToast(`测试失败：${err instanceof Error ? err.message : String(err)}`, true);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDelete = async (pid: string) => {
-    setBusy(true);
-    try {
-      await api.deleteProvider(pid);
-      onToast(`已删除兜底 Provider ${pid}`);
-      await onRefresh();
-    } catch (err) {
-      onToast(`删除失败：${err instanceof Error ? err.message : String(err)}`, true);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div className="space-y-4">
-      {/* Primary: Standalone Agent Gateway */}
+      {/* Compact L3 GenAI Live Telemetry Strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="hc-card flex flex-col gap-1 px-4 py-3.5">
+          <div className="text-[11.5px] font-medium" style={{ color: "var(--hc-text-2)" }}>
+            首字延迟 TTFT P95
+          </div>
+          <div className="hc-mono text-[20px] font-semibold leading-tight tracking-tight">
+            {slo?.ttftP95Sec != null ? `${slo.ttftP95Sec.toFixed(2)} s` : "—"}
+          </div>
+          <div className="hc-mono text-[11px]" style={{ color: "var(--hc-text-3)" }}>
+            独立 Agent Gateway 实测
+          </div>
+        </div>
+
+        <div className="hc-card flex flex-col gap-1 px-4 py-3.5">
+          <div className="text-[11.5px] font-medium" style={{ color: "var(--hc-text-2)" }}>
+            生成速度 TPOT P95
+          </div>
+          <div className="hc-mono text-[20px] font-semibold leading-tight tracking-tight">
+            {slo?.tpotP95Ms != null ? `${slo.tpotP95Ms.toFixed(1)} ms` : "—"}
+          </div>
+          <div className="hc-mono text-[11px]" style={{ color: "var(--hc-text-3)" }}>
+            每 Output Token 耗时
+          </div>
+        </div>
+
+        <div className="hc-card flex flex-col gap-1 px-4 py-3.5">
+          <div className="text-[11.5px] font-medium" style={{ color: "var(--hc-text-2)" }}>
+            累计 Token 消耗
+          </div>
+          <div className="hc-mono text-[20px] font-semibold leading-tight tracking-tight">
+            {fmtTokens(totalTokens)}
+          </div>
+          <div className="hc-mono text-[11px]" style={{ color: "var(--hc-text-3)" }}>
+            缓存命中率 {cacheHitPct}
+          </div>
+        </div>
+
+        <div className="hc-card flex flex-col gap-1 px-4 py-3.5">
+          <div className="text-[11.5px] font-medium" style={{ color: "var(--hc-text-2)" }}>
+            累计模型成本 (USD)
+          </div>
+          <div className="hc-mono text-[20px] font-semibold leading-tight tracking-tight">
+            {fmtUsd(slo?.totalCostUsd ?? 0)}
+          </div>
+          <div className="hc-mono text-[11px]" style={{ color: "var(--hc-text-3)" }}>
+            活跃并发 {slo?.gatewayActiveRequests ?? 0} · 限流 {slo?.gatewayShedRequests ?? 0}
+          </div>
+        </div>
+      </div>
+
+      {/* Primary: Standalone Agent Gateway Model Pool */}
       <div className="hc-card flex flex-col gap-3.5 px-[18px] py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -133,11 +156,19 @@ export function ModelsPage({ agentGateway, providers, usage, api, onRefresh, onT
               </span>
             </div>
             <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
-              代理出口 <span className="hc-mono">{agentGateway?.publicProxyUrl || ":8088"}</span> · 上游密钥由独立网关托管，沙箱零明文密钥
+              代理出口 <span className="hc-mono">{agentGateway?.publicProxyUrl || ":8088"}</span> · 所有上游 API Key 与路由均由独立 Agent Gateway 统一托管，Hub 与沙箱均不保存明文密钥
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigateTelemetry("l3")}
+              className="hc-btn hc-btn-sm"
+            >
+              <Activity className="h-3.5 w-3.5" strokeWidth={1.7} />
+              <span>L3 趋势图表</span>
+            </button>
             <button
               type="button"
               disabled={busy}
@@ -169,25 +200,42 @@ export function ModelsPage({ agentGateway, providers, usage, api, onRefresh, onT
             {agentGateway?.error || "尚未检测到可调用的网关模型"}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
             {callableModels.map((m) => {
               const { shortName, vendor } = splitModelVendor(m.id, m.ownedBy);
+              const stat = matchModelMetric(m.id, modelMetrics);
+              const tok = stat
+                ? stat.inputTokens + stat.cacheReadTokens + stat.outputTokens
+                : 0;
               return (
                 <div
                   key={m.id}
                   title={m.id}
-                  className="flex items-center justify-between gap-2 rounded-lg px-3 py-2"
+                  className="flex flex-col gap-1.5 rounded-lg px-3.5 py-2.5"
                   style={{
                     background: "var(--hc-bg)",
                     border: "1px solid var(--hc-border)",
                   }}
                 >
-                  <span className="hc-mono truncate text-[11.5px]" style={{ color: "var(--hc-text)" }}>
-                    {shortName}
-                  </span>
-                  <span className="shrink-0 text-[10.5px]" style={{ color: "var(--hc-text-3)" }}>
-                    {vendor}
-                  </span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="hc-mono truncate text-[12px] font-medium" style={{ color: "var(--hc-text)" }}>
+                      {shortName}
+                    </span>
+                    <span className="hc-tag shrink-0">{vendor}</span>
+                  </div>
+                  <div
+                    className="hc-mono flex items-center justify-between text-[10.5px]"
+                    style={{ color: "var(--hc-text-3)" }}
+                  >
+                    <span>
+                      {stat?.ttftP95Sec != null ? `TTFT ${stat.ttftP95Sec}s` : "TTFT —"}
+                      {stat?.tpotP95Ms != null ? ` · ${stat.tpotP95Ms}ms/t` : ""}
+                    </span>
+                    <span>
+                      {tok > 0 ? `${fmtTokens(tok)} tok` : "待调用"}
+                      {stat && stat.costUsd > 0 ? ` · ${fmtUsd(stat.costUsd)}` : ""}
+                    </span>
+                  </div>
                 </div>
               );
             })}
@@ -195,155 +243,111 @@ export function ModelsPage({ agentGateway, providers, usage, api, onRefresh, onT
         )}
       </div>
 
-      {/* Secondary: Hub Fallback Vault & Rate Limit */}
-      <div className="hc-card flex flex-col gap-3 px-[18px] py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+      {/* Bottom 2-column: Model Breakdown Table + Zero-Trust Governance */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="hc-card overflow-hidden lg:col-span-7">
+          <div className="px-[18px] py-3.5" style={{ borderBottom: "1px solid var(--hc-border)" }}>
             <h2 className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--hc-text)" }}>
-              Hub 兜底密钥与限流配额
+              模型级性能与成本拆解
             </h2>
             <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
-              AES-256-GCM 加密托管 · 当前租户限流 {usage?.rateLimitRpm ?? 60} RPM
+              按模型汇总 Input / Cache Read / Output Token、TTFT 与美元费用
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowForm((v) => !v)}
-            className="hc-btn hc-btn-sm"
-          >
-            <Plus className="h-3.5 w-3.5" strokeWidth={1.7} />
-            <span>{showForm ? "收起表单" : "新增兜底 Provider"}</span>
-          </button>
+          {modelMetrics.length === 0 ? (
+            <div className="py-10 text-center text-xs" style={{ color: "var(--hc-text-3)" }}>
+              尚无模型级指标采样；发起一次云端对话后将实时统计
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="hc-table">
+                <thead>
+                  <tr>
+                    <th>模型</th>
+                    <th>Input / Cache</th>
+                    <th>Output</th>
+                    <th>TTFT P95</th>
+                    <th style={{ textAlign: "right" }}>成本</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {modelMetrics.map((m) => (
+                    <tr key={`${m.provider}-${m.model}`}>
+                      <td>
+                        <div className="hc-mono text-[12px] font-medium" style={{ color: "var(--hc-text)" }}>
+                          {m.model}
+                        </div>
+                        <div className="text-[10.5px]" style={{ color: "var(--hc-text-3)" }}>
+                          {m.provider}
+                        </div>
+                      </td>
+                      <td className="hc-mono text-xs">
+                        <span>{fmtTokens(m.inputTokens)}</span>
+                        {m.cacheReadTokens > 0 && (
+                          <span style={{ color: "var(--hc-ok)" }}> / {fmtTokens(m.cacheReadTokens)}</span>
+                        )}
+                      </td>
+                      <td className="hc-mono text-xs">{fmtTokens(m.outputTokens)}</td>
+                      <td className="hc-mono text-xs">
+                        {m.ttftP95Sec != null ? `${m.ttftP95Sec}s` : "—"}
+                      </td>
+                      <td className="hc-mono text-xs" style={{ textAlign: "right", color: "var(--hc-text)" }}>
+                        {fmtUsd(m.costUsd)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
-        {showForm && (
-          <form
-            onSubmit={(e) => void handleSave(e)}
-            className="grid grid-cols-1 gap-3 rounded-lg p-3.5 sm:grid-cols-2"
-            style={{ background: "var(--hc-bg)", border: "1px solid var(--hc-border)" }}
-          >
+        {/* Zero-Trust Gateway Governance */}
+        <div className="hc-card flex flex-col gap-3 px-[18px] py-4 lg:col-span-5">
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <label className="mb-1 block text-[11.5px]" style={{ color: "var(--hc-text-2)" }}>
-                Provider ID
-              </label>
-              <input value={id} onChange={(e) => setId(e.target.value)} required className="hc-input hc-mono" />
+              <h2 className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--hc-text)" }}>
+                零信任网关治理
+              </h2>
+              <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
+                统一模型出口、协议端点与限流保护策略
+              </p>
             </div>
-            <div>
-              <label className="mb-1 block text-[11.5px]" style={{ color: "var(--hc-text-2)" }}>
-                显示名称
-              </label>
-              <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="hc-input" />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11.5px]" style={{ color: "var(--hc-text-2)" }}>
-                协议类型
-              </label>
-              <select
-                value={protocol}
-                onChange={(e) => setProtocol(e.target.value as CloudLlmProtocol)}
-                className="hc-input"
-              >
-                <option value="openai-completions">openai-completions</option>
-                <option value="openai-responses">openai-responses</option>
-                <option value="deepseek-anthropic">deepseek-anthropic</option>
-                <option value="anthropic-messages">anthropic-messages</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-[11.5px]" style={{ color: "var(--hc-text-2)" }}>
-                Upstream Base URL
-              </label>
-              <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required className="hc-input hc-mono" />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11.5px]" style={{ color: "var(--hc-text-2)" }}>
-                API Key（仅加密存 Hub）
-              </label>
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="sk-..."
-                className="hc-input hc-mono"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-[11.5px]" style={{ color: "var(--hc-text-2)" }}>
-                模型列表（逗号分隔）
-              </label>
-              <input value={modelsText} onChange={(e) => setModelsText(e.target.value)} className="hc-input hc-mono" />
-            </div>
-            <div className="flex items-center justify-between pt-1 sm:col-span-2">
-              <label className="flex items-center gap-2 text-xs" style={{ color: "var(--hc-text-2)" }}>
-                <input
-                  type="checkbox"
-                  checked={isDefault}
-                  onChange={(e) => setIsDefault(e.target.checked)}
-                />
-                设为兜底默认模型
-              </label>
-              <button type="submit" disabled={busy} className="hc-btn hc-btn-primary hc-btn-sm">
-                {busy ? "保存中..." : "加密保存"}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {providers.length > 0 && (
-          <div className="divide-y" style={{ borderColor: "var(--hc-border)" }}>
-            {providers.map((p) => (
-              <div
-                key={p.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-2.5"
-                style={{ borderColor: "var(--hc-border)" }}
-              >
-                <div>
-                  <div className="flex items-center gap-2 text-xs font-semibold">
-                    <span>{p.displayName}</span>
-                    <span className="hc-tag hc-mono">{p.protocol}</span>
-                    {p.isDefault && <span className="hc-tag">默认</span>}
-                  </div>
-                  <div className="hc-mono mt-0.5 text-[11px]" style={{ color: "var(--hc-text-3)" }}>
-                    {p.upstreamBaseUrl} · {p.apiKeyPreview}
-                  </div>
-                </div>
-                <div className="hc-act-group">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleTest(p.id)}
-                    className="hc-act-btn primary-act"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.7} />
-                    <span>测试连通</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleDelete(p.id)}
-                    className="hc-act-btn icon-only danger"
-                    data-tip="删除"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" strokeWidth={1.7} />
-                  </button>
-                </div>
-              </div>
-            ))}
+            <ShieldCheck className="h-4 w-4 shrink-0" strokeWidth={1.7} style={{ color: "var(--hc-ok)" }} />
           </div>
-        )}
 
-        <div className="divide-y text-xs" style={{ borderColor: "var(--hc-border)" }}>
-          <div className="flex items-center justify-between py-2 first:pt-0.5" style={{ borderColor: "var(--hc-border)" }}>
-            <span style={{ color: "var(--hc-text-2)" }}>租户限流阈值</span>
-            <span className="hc-mono" style={{ color: "var(--hc-text)" }}>
-              {usage?.rateLimitRpm ?? 60} RPM
-            </span>
-          </div>
-          <div className="flex items-center justify-between py-2 last:pb-0.5" style={{ borderColor: "var(--hc-border)" }}>
-            <span style={{ color: "var(--hc-text-2)" }}>累计代理请求</span>
-            <span className="hc-mono" style={{ color: "var(--hc-text)" }}>
-              {usage?.totalRequests ?? 0} 次
-            </span>
+          <div className="divide-y text-xs" style={{ borderColor: "var(--hc-border)" }}>
+            <div className="flex items-center justify-between gap-2 py-2.5 first:pt-0.5" style={{ borderColor: "var(--hc-border)" }}>
+              <span style={{ color: "var(--hc-text-2)" }}>密钥托管架构</span>
+              <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--hc-text)" }}>
+                <span className="hc-sdot hc-sdot-ok" />
+                <span>纯网关零密钥</span>
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 py-2.5" style={{ borderColor: "var(--hc-border)" }}>
+              <span style={{ color: "var(--hc-text-2)" }}>OpenAI 兼容入口</span>
+              <span className="hc-mono truncate text-[11px]" style={{ color: "var(--hc-text)" }}>
+                {agentGateway?.endpoints?.openaiBaseUrl || "—"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 py-2.5" style={{ borderColor: "var(--hc-border)" }}>
+              <span style={{ color: "var(--hc-text-2)" }}>Anthropic 兼容入口</span>
+              <span className="hc-mono truncate text-[11px]" style={{ color: "var(--hc-text)" }}>
+                {agentGateway?.endpoints?.anthropicBaseUrl || "—"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 py-2.5" style={{ borderColor: "var(--hc-border)" }}>
+              <span style={{ color: "var(--hc-text-2)" }}>租户限流阈值</span>
+              <span className="hc-mono" style={{ color: "var(--hc-text)" }}>
+                {usage?.rateLimitRpm ?? 60} RPM
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 py-2.5 last:pb-0.5" style={{ borderColor: "var(--hc-border)" }}>
+              <span style={{ color: "var(--hc-text-2)" }}>网关活跃 / 拒绝请求</span>
+              <span className="hc-mono" style={{ color: "var(--hc-text)" }}>
+                {slo?.gatewayActiveRequests ?? 0} / {slo?.gatewayShedRequests ?? 0}
+              </span>
+            </div>
           </div>
         </div>
       </div>

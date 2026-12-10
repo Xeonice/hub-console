@@ -1,9 +1,11 @@
 import type {
-  CloudLlmProtocol,
   CreateSessionRequest,
   CreateSessionResponse,
   EventLogEntry,
   OpsOverviewResponse,
+  TelemetryLayer,
+  TelemetryRange,
+  TelemetryResponse,
 } from "./types";
 
 const LS_HUB_URL = "hub_console_hub_url";
@@ -75,6 +77,12 @@ export class HubApiClient {
     return this.request<OpsOverviewResponse>("/api/ops/overview");
   }
 
+  getTelemetry(layer: TelemetryLayer, range: TelemetryRange): Promise<TelemetryResponse> {
+    return this.request<TelemetryResponse>(
+      `/api/ops/telemetry?layer=${encodeURIComponent(layer)}&range=${encodeURIComponent(range)}`,
+    );
+  }
+
   createSession(
     payload: CreateSessionRequest,
     idempotencyKey?: string,
@@ -122,41 +130,6 @@ export class HubApiClient {
     return this.request("/api/profile", {
       method: "PUT",
       body: JSON.stringify({ cordisYml, plugins: [] }),
-    });
-  }
-
-  upsertProvider(
-    id: string,
-    payload: {
-      displayName: string;
-      protocol: CloudLlmProtocol;
-      upstreamBaseUrl: string;
-      apiKey?: string;
-      models: Array<{ id: string; name?: string }>;
-      defaultModelId: string;
-      isDefault: boolean;
-      enabled: boolean;
-    },
-  ): Promise<{ sandboxSync?: { synced: number; failed: number } }> {
-    return this.request(`/api/llm/providers/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      body: JSON.stringify(payload),
-    });
-  }
-
-  deleteProvider(id: string): Promise<{ deleted: boolean }> {
-    return this.request(`/api/llm/providers/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    });
-  }
-
-  testProvider(
-    id: string,
-    override?: { upstreamBaseUrl?: string; apiKey?: string; protocol?: CloudLlmProtocol; modelId?: string },
-  ): Promise<{ ok: boolean; status: number; latencyMs: number; message: string }> {
-    return this.request(`/api/llm/providers/${encodeURIComponent(id)}/test`, {
-      method: "POST",
-      body: JSON.stringify(override ?? {}),
     });
   }
 

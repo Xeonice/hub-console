@@ -1,4 +1,5 @@
 import {
+  Activity,
   Box,
   Camera,
   ChevronRight,
@@ -9,7 +10,7 @@ import {
   Plus,
 } from "lucide-react";
 import type { HubApiClient } from "../api/client";
-import type { OpsOverviewResponse, SessionSummary } from "../api/types";
+import type { OpsOverviewResponse, SessionSummary, TelemetryLayer } from "../api/types";
 
 interface Props {
   overview: OpsOverviewResponse;
@@ -17,6 +18,7 @@ interface Props {
   busyId: string | null;
   onLaunch: () => void;
   onNavigateSandboxes: () => void;
+  onNavigateTelemetry: (layer: TelemetryLayer) => void;
   onSnapshot: (session: SessionSummary) => void;
   onResume: (session: SessionSummary) => void;
   onOpenHistory: (session: SessionSummary) => void;
@@ -38,17 +40,41 @@ function formatClock(iso: string): string {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
+function fmtMiB(bytes: number): string {
+  const mib = bytes / (1024 * 1024);
+  if (mib >= 1024) return `${(mib / 1024).toFixed(1)}G`;
+  return `${mib.toFixed(0)}M`;
+}
+
+function fmtUsd(v: number): string {
+  if (v <= 0) return "$0.00";
+  if (v < 0.01) return `$${v.toFixed(5)}`;
+  return `$${v.toFixed(3)}`;
+}
+
 export function OverviewPage({
   overview,
   api,
   busyId,
   onLaunch,
   onNavigateSandboxes,
+  onNavigateTelemetry,
   onSnapshot,
   onResume,
   onOpenHistory,
 }: Props) {
-  const { metrics, agentGateway, config, sessions, warmPool, recentActivity = [], usage } = overview;
+  const {
+    metrics,
+    agentGateway,
+    config,
+    sessions,
+    warmPool,
+    observability,
+    recentActivity = [],
+  } = overview;
+
+  const slo = observability?.slo;
+  const podBySession = observability?.podResourcesBySession || {};
 
   const runningSessions = sessions.filter((s) => s.status === "running");
   const pausedSessions = sessions.filter((s) => s.status === "paused");
@@ -70,14 +96,25 @@ export function OverviewPage({
   const poolReady = warmPool?.ready ?? 0;
   const poolDesired = warmPool?.desired ?? 0;
   const poolLeds = Math.min(6, Math.max(0, poolDesired));
-  const rpmUsed = usage?.recent?.length ?? 0;
-  const rpmLimit = usage?.rateLimitRpm ?? 60;
-  const rpmPct = Math.min(100, Math.round((rpmUsed / Math.max(1, rpmLimit)) * 100));
+
+  const claimDisplayMs =
+    slo?.claimP95Ms != null
+      ? slo.claimP95Ms
+      : metrics.claimsTotal > 0
+        ? metrics.avgClaimMs
+        : null;
+  const claimLabel = slo?.claimP95Ms != null ? "暖池认领延迟 P95" : "暖池认领延迟";
+
+  const totalTokens =
+    (slo?.totalInputTokens ?? 0) +
+    (slo?.totalCacheReadTokens ?? 0) +
+    (slo?.totalOutputTokens ?? 0);
 
   return (
     <div className="space-y-4">
-      {/* 3 Focused Core KPI Cards */}
+      {/* Strictly 3 Focused Core KPI Cards */}
       <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
+        {/* Card 1: Sandboxes + WS Tunnels + Abnormal Containers */}
         <div className="hc-card flex flex-col gap-2 px-[18px] py-4">
           <div
             className="flex items-center justify-between text-xs font-medium"
@@ -102,17 +139,30 @@ export function OverviewPage({
             className="flex items-center justify-between pt-0.5 text-[11.5px]"
             style={{ color: "var(--hc-text-3)" }}
           >
-            <span>{pausedSessions.length} 个休眠中</span>
-            <span>闲置 {config.idlePauseMinutes} 分钟自动休眠</span>
+            <span>
+              {pausedSessions.length} 休眠 · WS 隧道 {slo?.wsActive ?? 0}
+            </span>
+            <span
+              style={{
+                color: (slo?.abnormalContainers ?? 0) > 0 ? "var(--hc-err)" : "var(--hc-text-3)",
+              }}
+            >
+              异常容器 {slo?.abnormalContainers ?? 0}
+            </span>
           </div>
         </div>
 
-        <div className="hc-card flex flex-col gap-2 px-[18px] py-4">
+        {/* Card 2: OpenKruise Claim P95 + WarmPool LEDs */}
+        <div
+          className="hc-card flex cursor-pointer flex-col gap-2 px-[18px] py-4 transition hover:border-[var(--hc-border-strong)]"
+          onClick={() => onNavigateTelemetry("l1")}
+          title="点击查看 L1 沙箱与 SLO 趋势"
+        >
           <div
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--hc-text-2)" }}
           >
-            <span>暖池认领延迟</span>
+            <span>{claimLabel}</span>
             {warmPool ? (
               <span
                 className="inline-flex items-center gap-1"
@@ -136,8 +186,8 @@ export function OverviewPage({
             )}
           </div>
           <div className="hc-mono flex items-baseline gap-1.5 text-[26px] font-semibold leading-tight tracking-tight">
-            <span>{metrics.claimsTotal > 0 ? metrics.avgClaimMs : "—"}</span>
-            {metrics.claimsTotal > 0 && (
+            <span>{claimDisplayMs !== null ? claimDisplayMs : "—"}</span>
+            {claimDisplayMs !== null && (
               <span className="text-xs font-normal" style={{ color: "var(--hc-text-3)" }}>
                 ms
               </span>
@@ -147,9 +197,12 @@ export function OverviewPage({
             <div
               className="h-full rounded-full transition-all"
               style={{
-                width: warmPool && poolDesired > 0 ? `${Math.min(100, Math.round((poolReady / poolDesired) * 100))}%` : "0%",
+                width:
+                  warmPool && poolDesired > 0
+                    ? `${Math.min(100, Math.round((poolReady / poolDesired) * 100))}%`
+                    : "0%",
                 background: "var(--hc-bar-fill)",
-                opacity: 0.55,
+                opacity: 0.65,
               }}
             />
           </div>
@@ -166,12 +219,17 @@ export function OverviewPage({
           </div>
         </div>
 
-        <div className="hc-card flex flex-col gap-2 px-[18px] py-4">
+        {/* Card 3: Independent Agent Gateway Models + TTFT P95 + Cost */}
+        <div
+          className="hc-card flex cursor-pointer flex-col gap-2 px-[18px] py-4 transition hover:border-[var(--hc-border-strong)]"
+          onClick={() => onNavigateTelemetry("l3")}
+          title="点击查看 L3 GenAI 延迟与成本趋势"
+        >
           <div
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--hc-text-2)" }}
           >
-            <span>模型网关出口</span>
+            <span>模型网关与成本</span>
             <span className="inline-flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--hc-text)" }}>
               <span className={`hc-sdot ${agentGateway?.healthy ? "hc-sdot-ok" : "hc-sdot-err"}`} />
               <span>{agentGateway?.healthy ? "正常" : "异常"}</span>
@@ -180,13 +238,17 @@ export function OverviewPage({
           <div className="hc-mono flex items-baseline gap-1.5 text-[26px] font-semibold leading-tight tracking-tight">
             <span>{callableModels.length}</span>
             <span className="text-xs font-normal" style={{ color: "var(--hc-text-3)" }}>
-              个可用模型
+              个网关模型
             </span>
           </div>
           <div className="h-[3px] overflow-hidden rounded-full" style={{ background: "var(--hc-bar-track)" }}>
             <div
               className="h-full rounded-full transition-all"
-              style={{ width: `${rpmPct}%`, background: "var(--hc-bar-fill)" }}
+              style={{
+                width: agentGateway?.healthy ? "100%" : "15%",
+                background: agentGateway?.healthy ? "var(--hc-ok)" : "var(--hc-err)",
+                opacity: 0.72,
+              }}
             />
           </div>
           <div
@@ -194,9 +256,12 @@ export function OverviewPage({
             style={{ color: "var(--hc-text-3)" }}
           >
             <span className="hc-mono">
-              {usage?.totalRequests ?? 0} 次调用 · {rpmLimit} RPM
+              TTFT P95 {slo?.ttftP95Sec != null ? `${slo.ttftP95Sec}s` : "—"}
             </span>
-            <span>独立托管 · 沙箱零密钥</span>
+            <span className="hc-mono">
+              {totalTokens > 0 ? `${(totalTokens / 1000).toFixed(1)}k tok · ` : ""}
+              {fmtUsd(slo?.totalCostUsd ?? 0)}
+            </span>
           </div>
         </div>
       </div>
@@ -211,7 +276,7 @@ export function OverviewPage({
                 活跃沙箱
               </h2>
               <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
-                运行中与可唤醒的工作区实例
+                运行中与可唤醒的工作区实例（附实时容器资源）
               </p>
             </div>
             <button type="button" className="hc-btn hc-btn-ghost" onClick={onNavigateSandboxes}>
@@ -239,6 +304,7 @@ export function OverviewPage({
                 const acting = busyId === s.sessionId;
                 const isRunning = s.status === "running";
                 const isPaused = s.status === "paused";
+                const res = podBySession[s.sessionId];
                 return (
                   <div
                     key={s.sessionId}
@@ -267,12 +333,21 @@ export function OverviewPage({
                         ) : null}
                       </div>
                       <div
-                        className="mt-0.5 flex items-center gap-2 text-[11.5px]"
+                        className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px]"
                         style={{ color: "var(--hc-text-3)" }}
                       >
                         <span className="hc-mono">{s.sessionId}</span>
                         <span>·</span>
                         <span>{isPaused ? "工作区已归档至 S3" : formatRelativeTime(s.lastActiveAt)}</span>
+                        {isRunning && res && (
+                          <>
+                            <span>·</span>
+                            <span className="hc-mono" style={{ color: "var(--hc-text-2)" }}>
+                              {res.cpuMillicores.toFixed(0)}m / {fmtMiB(res.memoryBytes)}
+                              {res.memoryLimitBytes ? ` (${Math.round((res.memoryRatio ?? 0) * 100)}%)` : ""}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
 
@@ -329,13 +404,23 @@ export function OverviewPage({
 
         {/* Recent Scheduling Activity Feed */}
         <div className="hc-card flex flex-col gap-3 px-[18px] py-4 lg:col-span-5">
-          <div>
-            <h2 className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--hc-text)" }}>
-              最近调度动态
-            </h2>
-            <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
-              双轨调度、快照归档与网关同步记录
-            </p>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--hc-text)" }}>
+                最近调度动态
+              </h2>
+              <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
+                双轨调度、快照归档与网关同步记录
+              </p>
+            </div>
+            <button
+              type="button"
+              className="hc-btn hc-btn-ghost"
+              onClick={() => onNavigateTelemetry("l1")}
+            >
+              <Activity className="h-3.5 w-3.5" strokeWidth={1.7} />
+              <span>可观测性</span>
+            </button>
           </div>
 
           {recentActivity.length === 0 ? (

@@ -11,12 +11,13 @@ import {
   Trash2,
 } from "lucide-react";
 import type { HubApiClient } from "../api/client";
-import type { SessionSummary } from "../api/types";
+import type { PodResourceMetric, SessionSummary } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { StatusBadge } from "../components/StatusBadge";
 
 interface Props {
   sessions: SessionSummary[];
+  podResourcesBySession: Record<string, PodResourceMetric>;
   api: HubApiClient;
   busyId: string | null;
   onLaunch: () => void;
@@ -37,8 +38,15 @@ function formatAgo(iso: string): string {
   return new Date(iso).toLocaleDateString();
 }
 
+function fmtMiB(bytes: number): string {
+  const mib = bytes / (1024 * 1024);
+  if (mib >= 1024) return `${(mib / 1024).toFixed(2)} GiB`;
+  return `${mib.toFixed(0)} MiB`;
+}
+
 export function SandboxesPage({
   sessions,
+  podResourcesBySession,
   api,
   busyId,
   onLaunch,
@@ -138,6 +146,7 @@ export function SandboxesPage({
                 <tr>
                   <th>实例</th>
                   <th>状态</th>
+                  <th>实时资源</th>
                   <th>调度策略</th>
                   <th>最近活跃</th>
                   <th style={{ textAlign: "right" }}>操作</th>
@@ -149,6 +158,18 @@ export function SandboxesPage({
                   const isRunning = s.status === "running";
                   const isPaused = s.status === "paused";
                   const isTerminated = s.status === "terminated";
+                  const res = podResourcesBySession[s.sessionId];
+                  const memPct =
+                    res && res.memoryRatio != null
+                      ? Math.min(100, Math.round(res.memoryRatio * 100))
+                      : null;
+                  const memBarColor =
+                    memPct != null && memPct >= 88
+                      ? "var(--hc-err)"
+                      : memPct != null && memPct >= 72
+                        ? "var(--hc-warn)"
+                        : "var(--hc-bar-fill)";
+
                   return (
                     <tr key={s.sessionId} className={idx === 0 ? "hc-flip-tip" : ""}>
                       <td>
@@ -171,10 +192,50 @@ export function SandboxesPage({
                         </div>
                         <div className="hc-mono mt-0.5 text-[11px]" style={{ color: "var(--hc-text-3)" }}>
                           {s.sessionId}
+                          {res?.pod ? ` · ${res.pod}` : ""}
                         </div>
                       </td>
                       <td>
                         <StatusBadge status={s.status} />
+                      </td>
+                      <td>
+                        {isRunning && res ? (
+                          <div className="flex min-w-[140px] flex-col gap-1">
+                            <div className="hc-mono flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--hc-text)" }}>
+                              <span>{res.cpuMillicores.toFixed(0)}m</span>
+                              <span style={{ color: "var(--hc-text-3)" }}>·</span>
+                              <span>{fmtMiB(res.memoryBytes)}</span>
+                              {res.restarts > 0 && (
+                                <span
+                                  className="hc-tag hc-mono"
+                                  style={{ color: "var(--hc-warn)", borderColor: "var(--hc-warn)" }}
+                                >
+                                  重启 {res.restarts}
+                                </span>
+                              )}
+                            </div>
+                            {memPct !== null && (
+                              <div className="flex items-center gap-2">
+                                <div
+                                  className="h-1 w-24 overflow-hidden rounded-full"
+                                  style={{ background: "var(--hc-bar-track)" }}
+                                >
+                                  <div
+                                    className="h-full rounded-full"
+                                    style={{ width: `${memPct}%`, background: memBarColor }}
+                                  />
+                                </div>
+                                <span className="hc-mono text-[10.5px]" style={{ color: "var(--hc-text-3)" }}>
+                                  {memPct}%
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="hc-mono text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
+                            {isRunning ? "采集同步中" : "已释放"}
+                          </span>
+                        )}
                       </td>
                       <td>
                         <span className="hc-tag hc-mono">{s.schedulingPolicy || "busy_fork"}</span>

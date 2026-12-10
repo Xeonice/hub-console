@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Check, Copy, FileCode2, Play, Save } from "lucide-react";
+import { Activity, Check, Copy, FileCode2, HardDrive, Play, Save } from "lucide-react";
 import type { ConnectionConfig, HubApiClient } from "../api/client";
-import type { OpsOverviewResponse } from "../api/types";
+import type { OpsOverviewResponse, TelemetryLayer } from "../api/types";
 import { ProfileModal } from "../components/ProfileModal";
 
 interface Props {
@@ -9,6 +9,7 @@ interface Props {
   config: ConnectionConfig;
   api: HubApiClient;
   onLaunchFromWorkspace: (workspaceId: string) => void;
+  onNavigateTelemetry: (layer: TelemetryLayer) => void;
   onSaveConfig: (next: ConnectionConfig) => void;
   onToast: (msg: string, isError?: boolean) => void;
 }
@@ -19,11 +20,16 @@ function fmtBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function fmtGiB(bytes: number): string {
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GiB`;
+}
+
 export function StorageAccessPage({
   overview,
   config,
   api,
   onLaunchFromWorkspace,
+  onNavigateTelemetry,
   onSaveConfig,
   onToast,
 }: Props) {
@@ -32,17 +38,14 @@ export function StorageAccessPage({
   const [copied, setCopied] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const { workspaces, config: hubCfg } = overview;
+  const { workspaces, config: hubCfg, observability } = overview;
+  const volumes = observability?.volumes || [];
+  const slo = observability?.slo;
   const totalBytes = workspaces.reduce((acc, w) => acc + (w.sizeBytes || 0), 0);
   const origin = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:3200";
-  const hubBase = config.hubUrl || hubCfg.hubPublicUrl || origin;
-  const gwUrl = hubCfg.agentGatewayUrl || "";
-  const envPrefix = [
-    `PLUGIN_BASE_URL=${origin}/plugin`,
-    `CLOUD_HUB_URL=${hubBase}`,
-    ...(gwUrl ? [`AGENT_GATEWAY_URL=${gwUrl}`] : []),
-  ].join(" ");
-  const installCmd = `curl -fsSL ${origin}/plugin/install.sh | ${envPrefix} bash`;
+
+  // Simplified one-line install command: Nginx sub_filter dynamically injects accessed host
+  const installCmd = `curl -fsSL ${origin}/plugin/install.sh | bash`;
 
   const handleCopy = async () => {
     try {
@@ -57,6 +60,82 @@ export function StorageAccessPage({
 
   return (
     <div className="space-y-4">
+      {/* Top Card: PVC Disk, Inode & Snapshot SLO Health */}
+      <div className="hc-card flex flex-col gap-3.5 px-[18px] py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <HardDrive className="h-4 w-4" strokeWidth={1.7} style={{ color: "var(--hc-text-3)" }} />
+              <h2 className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--hc-text)" }}>
+                集群持久化卷与快照 SLO 健康
+              </h2>
+            </div>
+            <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
+              实时采集 Kubelet PVC 磁盘 / Inode 水位 · 快照 P95{" "}
+              <span className="hc-mono">
+                {slo?.snapshotP95Ms != null ? `${slo.snapshotP95Ms} ms` : "—"}
+              </span>{" "}
+              · 累计快照错误{" "}
+              <span className="hc-mono">{slo?.snapshotErrorsTotal ?? 0}</span> 次
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTelemetry("l2")}
+            className="hc-btn hc-btn-sm"
+          >
+            <Activity className="h-3.5 w-3.5" strokeWidth={1.7} />
+            <span>查看 L2 磁盘趋势</span>
+          </button>
+        </div>
+
+        {volumes.length === 0 ? (
+          <div
+            className="rounded-lg border border-dashed py-6 text-center text-xs"
+            style={{ borderColor: "var(--hc-border)", color: "var(--hc-text-3)" }}
+          >
+            暂未采集到 PVC 持久化卷用量（Prometheus 聚合待就绪）
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            {volumes.map((v) => {
+              const diskPct = Math.min(100, Math.round(v.usedRatio * 100));
+              const inodePct = Math.min(100, Math.round(v.inodesRatio * 100));
+              const barColor =
+                diskPct >= 85 ? "var(--hc-err)" : diskPct >= 70 ? "var(--hc-warn)" : "var(--hc-bar-fill)";
+              return (
+                <div
+                  key={v.pvc}
+                  className="rounded-lg p-3"
+                  style={{ background: "var(--hc-bg)", border: "1px solid var(--hc-border)" }}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="hc-mono truncate text-[12px] font-medium" style={{ color: "var(--hc-text)" }}>
+                      {v.pvc}
+                    </span>
+                    <span className="hc-mono shrink-0 text-[11px] font-semibold" style={{ color: "var(--hc-text)" }}>
+                      {diskPct}%
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full" style={{ background: "var(--hc-bar-track)" }}>
+                    <div className="h-full rounded-full" style={{ width: `${diskPct}%`, background: barColor }} />
+                  </div>
+                  <div
+                    className="hc-mono mt-1.5 flex items-center justify-between text-[10.5px]"
+                    style={{ color: "var(--hc-text-3)" }}
+                  >
+                    <span>
+                      {fmtGiB(v.usedBytes)} / {fmtGiB(v.capacityBytes)}
+                    </span>
+                    <span>Inode {inodePct}%</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Persisted S3 / OSS Snapshots */}
       <div className="hc-card flex flex-col gap-3 px-[18px] py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -149,7 +228,7 @@ export function StorageAccessPage({
               DSH 客户端插件
             </h2>
             <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
-              在本地电脑终端执行即可安装或幂等升级（本地 / 云端模型自动隔离）
+              在本地电脑终端执行即可安装或幂等升级（自动绑定当前控制面与网关地址）
             </p>
           </div>
 
