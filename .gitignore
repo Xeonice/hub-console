@@ -1,0 +1,7 @@
+node_modules
+dist
+tsconfig.tsbuildinfo
+public/plugin/*.tgz
+.env
+.env.local
+.DS_Store

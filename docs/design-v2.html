@@ -1,0 +1,1523 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Hub Console v2.3 · 统一行内操作组与细节打磨</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--background, transparent);
+    color: var(--foreground, #18181b);
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Hiragino Sans GB", sans-serif);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* =====================================================================
+     3 Mature Enterprise Palettes (90% Neutral · 8% Structure · 2% Accent)
+     ===================================================================== */
+  .hc-root,
+  .hc-root[data-palette="graphite"] {
+    --hc-bg: #0c0d10;
+    --hc-surface: #121418;
+    --hc-surface-2: #181a20;
+    --hc-surface-hover: #21242c;
+    --hc-border: rgba(255, 255, 255, 0.08);
+    --hc-border-strong: rgba(255, 255, 255, 0.14);
+    --hc-card-top: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    --hc-card-shadow: none;
+    --hc-text: #eef0f4;
+    --hc-text-2: #98a0ad;
+    --hc-text-3: #646c79;
+
+    --hc-brand: #3b66f5;
+    --hc-brand-hover: #4e75f7;
+    --hc-brand-fg: #ffffff;
+    --hc-brand-soft: rgba(59, 102, 245, 0.11);
+
+    --hc-nav-active-bg: rgba(255, 255, 255, 0.07);
+    --hc-nav-active-fg: #ffffff;
+    --hc-logo-bg: #eef0f4;
+    --hc-logo-fg: #0c0d10;
+
+    --hc-ok: #2ca66e;
+    --hc-warn: #cc8f2c;
+    --hc-err: #d85a5a;
+    --hc-bar-track: rgba(255, 255, 255, 0.06);
+    --hc-bar-fill: #5a7ef8;
+
+    --hc-code-bg: #0a0b0e;
+    --hc-code-fg: #cbd5e1;
+    --hc-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+
+  .hc-root[data-palette="light"] {
+    --hc-bg: #f7f8fa;
+    --hc-surface: #ffffff;
+    --hc-surface-2: #f2f4f7;
+    --hc-surface-hover: #e9ecf2;
+    --hc-border: #e5e7ec;
+    --hc-border-strong: #d2d6df;
+    --hc-card-top: none;
+    --hc-card-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+    --hc-text: #111318;
+    --hc-text-2: #4e5665;
+    --hc-text-3: #838b99;
+
+    --hc-brand: #2554d9;
+    --hc-brand-hover: #1e46bc;
+    --hc-brand-fg: #ffffff;
+    --hc-brand-soft: rgba(37, 84, 217, 0.07);
+
+    --hc-nav-active-bg: #eef0f4;
+    --hc-nav-active-fg: #111318;
+    --hc-logo-bg: #111318;
+    --hc-logo-fg: #ffffff;
+
+    --hc-ok: #1b8a5a;
+    --hc-warn: #b87414;
+    --hc-err: #c93b3b;
+    --hc-bar-track: #eaedf2;
+    --hc-bar-fill: #2554d9;
+
+    --hc-code-bg: #f3f4f7;
+    --hc-code-fg: #1f2937;
+    --hc-shadow: 0 14px 36px rgba(16, 24, 40, 0.08);
+  }
+
+  .hc-root[data-palette="stone"] {
+    --hc-bg: #f5f4f0;
+    --hc-surface: #fcfbf9;
+    --hc-surface-2: #eeede6;
+    --hc-surface-hover: #e5e3da;
+    --hc-border: #e2e0d7;
+    --hc-border-strong: #ccc9bc;
+    --hc-card-top: none;
+    --hc-card-shadow: 0 1px 2px rgba(28, 27, 24, 0.035);
+    --hc-text: #1c1b18;
+    --hc-text-2: #5a564d;
+    --hc-text-3: #8a8579;
+
+    --hc-brand: #1c1b18;
+    --hc-brand-hover: #312f2a;
+    --hc-brand-fg: #fcfbf9;
+    --hc-brand-soft: rgba(28, 27, 24, 0.06);
+
+    --hc-nav-active-bg: #e8e6dd;
+    --hc-nav-active-fg: #1c1b18;
+    --hc-logo-bg: #1c1b18;
+    --hc-logo-fg: #fcfbf9;
+
+    --hc-ok: #247853;
+    --hc-warn: #a66c1a;
+    --hc-err: #b83b3b;
+    --hc-bar-track: #e6e4db;
+    --hc-bar-fill: #2f2d28;
+
+    --hc-code-bg: #eeede6;
+    --hc-code-fg: #2b2924;
+    --hc-shadow: 0 14px 34px rgba(28, 27, 24, 0.07);
+  }
+
+  .hc-root {
+    --hc-mono: var(--font-mono, ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace);
+    background: var(--hc-bg);
+    color: var(--hc-text);
+    border-radius: var(--radius, 12px);
+    border: 1px solid var(--hc-border-strong);
+    overflow: hidden;
+    box-shadow: var(--hc-shadow);
+    position: relative;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  /* Unified crisp icon styling */
+  .hc-ico {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    display: block;
+    stroke: currentColor;
+    stroke-width: 1.65;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    fill: none;
+  }
+  .hc-ico-sm { width: 13.5px; height: 13.5px; stroke-width: 1.7; }
+  .hc-ico-xs { width: 12px; height: 12px; stroke-width: 1.8; }
+
+  /* Preview Bar */
+  .hc-chrome {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 8px 16px;
+    background: var(--hc-surface);
+    border-bottom: 1px solid var(--hc-border);
+  }
+  .hc-chrome-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11.5px;
+    color: var(--hc-text-3);
+    font-weight: 500;
+  }
+  .hc-dots { display: flex; gap: 5px; }
+  .hc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--hc-border-strong); }
+
+  .hc-palette-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--hc-surface-2);
+    border: 1px solid var(--hc-border);
+  }
+  .hc-palette-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: none;
+    background: transparent;
+    color: var(--hc-text-2);
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .hc-palette-btn:hover { color: var(--hc-text); }
+  .hc-palette-btn.active {
+    background: var(--hc-surface);
+    color: var(--hc-text);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+  }
+  .hc-swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid rgba(128, 128, 128, 0.4);
+  }
+
+  /* Main App Shell */
+  .hc-shell {
+    display: grid;
+    grid-template-columns: 206px minmax(0, 1fr);
+    min-height: 570px;
+  }
+  @media (max-width: 760px) {
+    .hc-shell { grid-template-columns: 1fr; }
+    .hc-sidebar { border-right: none !important; border-bottom: 1px solid var(--hc-border); }
+  }
+
+  /* Sidebar */
+  .hc-sidebar {
+    background: var(--hc-surface);
+    border-right: 1px solid var(--hc-border);
+    padding: 16px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .hc-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 6px;
+  }
+  .hc-brand-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--hc-logo-bg);
+    color: var(--hc-logo-fg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .hc-brand-name { font-weight: 600; font-size: 13px; letter-spacing: -0.015em; color: var(--hc-text); line-height: 1.2; }
+  .hc-brand-sub { font-size: 10.5px; color: var(--hc-text-3); margin-top: 2px; }
+
+  .hc-nav { display: flex; flex-direction: column; gap: 2px; }
+  .hc-nav-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--hc-text-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: background .14s cubic-bezier(0.16, 1, 0.3, 1), color .14s;
+  }
+  .hc-nav-item:hover { background: var(--hc-surface-2); color: var(--hc-text); }
+  .hc-nav-item.active {
+    background: var(--hc-nav-active-bg);
+    color: var(--hc-nav-active-fg);
+    font-weight: 600;
+  }
+  .hc-nav-left { display: flex; align-items: center; gap: 9px; }
+  .hc-nav-item .hc-ico { color: var(--hc-text-3); transition: color .14s; }
+  .hc-nav-item:hover .hc-ico,
+  .hc-nav-item.active .hc-ico { color: var(--hc-text); }
+  .hc-nav-count {
+    font-family: var(--hc-mono);
+    font-size: 11px;
+    color: var(--hc-text-3);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hc-sidebar-bottom {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .hc-ext-group {
+    padding-top: 12px;
+    border-top: 1px solid var(--hc-border);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .hc-ext-title {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--hc-text-3);
+    padding: 0 10px 4px;
+  }
+  .hc-ext-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: none;
+    background: transparent;
+    color: var(--hc-text-2);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background .12s, color .12s;
+  }
+  .hc-ext-link:hover { background: var(--hc-surface-2); color: var(--hc-text); }
+  .hc-ext-link .hc-ico-xs { color: var(--hc-text-3); opacity: 0.7; }
+  .hc-ext-link:hover .hc-ico-xs { opacity: 1; color: var(--hc-text); }
+
+  .hc-tenant-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--hc-surface-2);
+    border: 1px solid var(--hc-border);
+    font-size: 11.5px;
+  }
+
+  /* Main Area */
+  .hc-main { display: flex; flex-direction: column; min-width: 0; background: var(--hc-bg); }
+  .hc-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--hc-border);
+    background: var(--hc-surface);
+  }
+  .hc-topbar-title { font-size: 15px; font-weight: 600; letter-spacing: -0.015em; color: var(--hc-text); }
+  .hc-topbar-right { display: flex; align-items: center; gap: 8px; }
+
+  /* Semantic 6px status dot */
+  .hc-sdot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+  .hc-sdot-ok { background: var(--hc-ok); }
+  .hc-sdot-warn { background: var(--hc-warn); }
+  .hc-sdot-err { background: var(--hc-err); }
+  .hc-sdot-muted { background: var(--hc-text-3); opacity: 0.65; }
+
+  .hc-health-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 7px;
+    background: var(--hc-surface-2);
+    border: 1px solid var(--hc-border);
+    font-size: 11.5px;
+    color: var(--hc-text-2);
+  }
+
+  /* Page-level buttons (consistent leading-icon convention) */
+  .hc-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 7px;
+    border: 1px solid var(--hc-border-strong);
+    background: var(--hc-surface);
+    color: var(--hc-text);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background .14s, border-color .14s, color .14s;
+    white-space: nowrap;
+  }
+  .hc-btn:hover { background: var(--hc-surface-hover); }
+  .hc-btn-primary {
+    border-color: var(--hc-brand);
+    background: var(--hc-brand);
+    color: var(--hc-brand-fg);
+  }
+  .hc-btn-primary:hover { background: var(--hc-brand-hover); border-color: var(--hc-brand-hover); }
+  .hc-btn-sm { height: 28px; padding: 0 10px; font-size: 11.5px; border-radius: 7px; }
+  .hc-btn-ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--hc-text-2);
+    height: 28px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+  .hc-btn-ghost:hover { background: var(--hc-surface-hover); color: var(--hc-text); }
+
+  /* =====================================================================
+     UNIFIED ROW ACTION GROUP (100% consistent height, border, hover & icons)
+     - Every row action (进入 DSH / 唤醒 / 快照 / 休眠 / 冷历史 / 销毁) lives
+       inside ONE cohesive 28px segmented toolbar with hairline 1px dividers.
+     ===================================================================== */
+  .hc-act-group {
+    display: inline-flex;
+    align-items: stretch;
+    height: 28px;
+    border-radius: 7px;
+    border: 1px solid var(--hc-border);
+    background: var(--hc-surface-2);
+  }
+  .hc-act-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 100%;
+    padding: 0 9px;
+    border: none;
+    border-right: 1px solid var(--hc-border);
+    background: transparent;
+    color: var(--hc-text-2);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background .12s, color .12s;
+  }
+  .hc-act-btn:last-child { border-right: none; border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+  .hc-act-btn:first-child { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+  .hc-act-btn.icon-only { width: 28px; padding: 0; }
+  .hc-act-btn.primary-act { color: var(--hc-text); }
+  .hc-act-btn:hover { background: var(--hc-surface-hover); color: var(--hc-text); }
+  .hc-act-btn.danger:hover { color: var(--hc-err); background: rgba(216, 90, 90, 0.10); }
+
+  /* Crisp tooltip on icon-only segments (flips downward on first row so never clipped) */
+  .hc-act-btn[data-tip]::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%) translateY(2px);
+    padding: 3px 7px;
+    border-radius: 5px;
+    background: var(--hc-text);
+    color: var(--hc-bg);
+    font-size: 10.5px;
+    font-weight: 500;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .12s, transform .12s;
+    z-index: 25;
+  }
+  .hc-act-btn[data-tip]:hover::after {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  .hc-table tbody tr:first-child .hc-act-btn[data-tip]::after,
+  .hc-inst-row:first-child .hc-act-btn[data-tip]::after {
+    bottom: auto;
+    top: calc(100% + 6px);
+    transform: translateX(-50%) translateY(-2px);
+  }
+  .hc-table tbody tr:first-child .hc-act-btn[data-tip]:hover::after,
+  .hc-inst-row:first-child .hc-act-btn[data-tip]:hover::after {
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* Standalone icon button (modal close / copy inside code bar) */
+  .hc-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--hc-text-2);
+    cursor: pointer;
+    transition: background .12s, color .12s;
+  }
+  .hc-icon-btn:hover { background: var(--hc-surface-hover); color: var(--hc-text); }
+
+  /* Page Body */
+  .hc-body { padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 18px; }
+  .hc-page { display: none; flex-direction: column; gap: 18px; }
+  .hc-page.active { display: flex; }
+
+  .hc-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .hc-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .hc-grid-overview { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; }
+  @media (max-width: 920px) {
+    .hc-grid-3 { grid-template-columns: 1fr; }
+    .hc-grid-2, .hc-grid-overview { grid-template-columns: 1fr; }
+  }
+
+  /* Cards */
+  .hc-card {
+    background: var(--hc-surface);
+    border: 1px solid var(--hc-border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    box-shadow: var(--hc-card-top), var(--hc-card-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .hc-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .hc-card-title { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; color: var(--hc-text); }
+  .hc-card-sub { font-size: 11.5px; color: var(--hc-text-3); margin-top: 2px; }
+
+  /* KPI */
+  .hc-kpi { padding: 16px 18px; gap: 8px; }
+  .hc-kpi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--hc-text-2);
+    font-weight: 500;
+  }
+  .hc-kpi-num {
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .hc-kpi-unit { font-size: 12.5px; font-weight: 400; color: var(--hc-text-3); }
+  .hc-kpi-meta {
+    font-size: 11.5px;
+    color: var(--hc-text-3);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 2px;
+  }
+  .hc-bar { height: 3px; border-radius: 999px; background: var(--hc-bar-track); overflow: hidden; }
+  .hc-bar-fill { height: 100%; border-radius: 999px; background: var(--hc-bar-fill); }
+
+  .hc-pool-leds { display: inline-flex; align-items: center; gap: 4px; }
+  .hc-led { width: 10px; height: 4px; border-radius: 2px; background: var(--hc-ok); opacity: 0.85; }
+
+  /* Instance List */
+  .hc-inst-list { display: flex; flex-direction: column; }
+  .hc-inst-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--hc-border);
+  }
+  .hc-inst-row:first-child { padding-top: 2px; }
+  .hc-inst-row:last-child { border-bottom: none; padding-bottom: 2px; }
+  .hc-inst-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .hc-inst-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+  .hc-inst-sub { font-size: 11.5px; color: var(--hc-text-3); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  .hc-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--hc-border);
+    background: var(--hc-surface-2);
+    color: var(--hc-text-2);
+    font-size: 10.5px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .hc-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--hc-text);
+    white-space: nowrap;
+  }
+  .hc-status.muted { color: var(--hc-text-3); font-weight: 400; }
+  .hc-mono { font-family: var(--hc-mono); font-variant-numeric: tabular-nums; }
+
+  /* Activity Feed */
+  .hc-feed { display: flex; flex-direction: column; }
+  .hc-feed-item {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: baseline;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--hc-border);
+    font-size: 12px;
+  }
+  .hc-feed-item:first-child { padding-top: 2px; }
+  .hc-feed-item:last-child { border-bottom: none; padding-bottom: 2px; }
+
+  /* Search & Filter */
+  .hc-search-wrap { position: relative; width: 210px; }
+  .hc-search-wrap .hc-ico-sm {
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--hc-text-3);
+    pointer-events: none;
+  }
+  .hc-input {
+    width: 100%;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 7px;
+    border: 1px solid var(--hc-border-strong);
+    background: var(--hc-surface);
+    color: var(--hc-text);
+    font-size: 12px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color .14s, box-shadow .14s;
+  }
+  .hc-search-wrap .hc-input { padding-left: 30px; }
+  .hc-input:focus { border-color: var(--hc-brand); box-shadow: 0 0 0 2px var(--hc-brand-soft); }
+
+  .hc-seg {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--hc-surface-2);
+    border: 1px solid var(--hc-border);
+    gap: 2px;
+  }
+  .hc-seg button {
+    border: none;
+    background: transparent;
+    color: var(--hc-text-2);
+    height: 25px;
+    padding: 0 10px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .hc-seg button.active {
+    background: var(--hc-surface);
+    color: var(--hc-text);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  }
+
+  /* Table */
+  .hc-table-wrap {
+    overflow-x: auto;
+    border-radius: 10px;
+    border: 1px solid var(--hc-border);
+    background: var(--hc-surface);
+    box-shadow: var(--hc-card-top), var(--hc-card-shadow);
+  }
+  .hc-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .hc-table th {
+    text-align: left;
+    padding: 10px 14px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--hc-text-3);
+    background: var(--hc-surface-2);
+    border-bottom: 1px solid var(--hc-border);
+  }
+  .hc-table td {
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--hc-border);
+    vertical-align: middle;
+  }
+  .hc-table tr:last-child td { border-bottom: none; }
+  .hc-table tbody tr:hover { background: var(--hc-surface-2); }
+
+  /* Models Grid */
+  .hc-model-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 900px) { .hc-model-grid { grid-template-columns: repeat(2, 1fr); } }
+  .hc-model-item {
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--hc-border);
+    background: var(--hc-bg);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+  }
+  .hc-model-name { font-family: var(--hc-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hc-model-vendor { font-size: 10.5px; color: var(--hc-text-3); flex-shrink: 0; }
+
+  .hc-kv-list { display: flex; flex-direction: column; }
+  .hc-kv-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--hc-border);
+    font-size: 12px;
+  }
+  .hc-kv-row:first-child { padding-top: 2px; }
+  .hc-kv-row:last-child { border-bottom: none; padding-bottom: 2px; }
+  .hc-kv-row span:first-child { color: var(--hc-text-2); }
+
+  .hc-code {
+    padding: 8px 10px 8px 12px;
+    border-radius: 8px;
+    background: var(--hc-code-bg);
+    border: 1px solid var(--hc-border);
+    color: var(--hc-code-fg);
+    font-family: var(--hc-mono);
+    font-size: 11.5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    overflow-x: auto;
+  }
+
+  /* Modal & Drawer */
+  .hc-overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(2px);
+    z-index: 30;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .hc-overlay.open { display: flex; }
+  .hc-modal {
+    width: 100%;
+    max-width: 460px;
+    background: var(--hc-surface);
+    border: 1px solid var(--hc-border-strong);
+    border-radius: 12px;
+    padding: 20px 22px;
+    box-shadow: 0 24px 56px rgba(0, 0, 0, 0.36);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .hc-policy-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .hc-policy-opt {
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid var(--hc-border);
+    background: var(--hc-bg);
+    cursor: pointer;
+    text-align: left;
+    color: var(--hc-text);
+    transition: border-color .14s, background .14s;
+  }
+  .hc-policy-opt.selected {
+    border-color: var(--hc-brand);
+    background: var(--hc-brand-soft);
+  }
+
+  .hc-drawer-wrap {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.36);
+    z-index: 30;
+    justify-content: flex-end;
+  }
+  .hc-drawer-wrap.open { display: flex; }
+  .hc-drawer {
+    width: 370px;
+    max-width: 92%;
+    background: var(--hc-surface);
+    border-left: 1px solid var(--hc-border-strong);
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+  }
+
+  .hc-toast {
+    position: absolute;
+    right: 18px;
+    bottom: 18px;
+    z-index: 40;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--hc-text);
+    color: var(--hc-bg);
+    font-size: 12px;
+    font-weight: 500;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+    opacity: 0;
+    transform: translateY(6px);
+    pointer-events: none;
+    transition: all .18s ease;
+  }
+  .hc-toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<div class="hc-root" id="hcRoot" data-palette="graphite">
+  <!-- Preview Bar -->
+  <div class="hc-chrome">
+    <div class="hc-chrome-left">
+      <div class="hc-dots"><span class="hc-dot"></span><span class="hc-dot"></span><span class="hc-dot"></span></div>
+      <span>Hub Console v2.3 · 统一行内操作组</span>
+    </div>
+    <div class="hc-palette-bar" id="paletteBar" role="group" aria-label="配色切换">
+      <button class="hc-palette-btn active" data-palette="graphite" type="button"><span class="hc-swatch" style="background:#14161a"></span>石墨深色</button>
+      <button class="hc-palette-btn" data-palette="light" type="button"><span class="hc-swatch" style="background:#ffffff"></span>极简浅色</button>
+      <button class="hc-palette-btn" data-palette="stone" type="button"><span class="hc-swatch" style="background:#efeee8"></span>暖灰钛金</button>
+    </div>
+  </div>
+
+  <!-- App Shell -->
+  <div class="hc-shell">
+    <!-- Left Sidebar -->
+    <aside class="hc-sidebar">
+      <div class="hc-brand">
+        <div class="hc-brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2.5 3.5 7.2v9.6L12 21.5l8.5-4.7V7.2L12 2.5Z"/>
+            <path d="M12 12 20.5 7.2"/>
+            <path d="M12 12v9.5"/>
+            <path d="M12 12 3.5 7.2"/>
+          </svg>
+        </div>
+        <div>
+          <div class="hc-brand-name">Hub Console</div>
+          <div class="hc-brand-sub hc-mono">macmini · v0.2</div>
+        </div>
+      </div>
+
+      <nav class="hc-nav" aria-label="主导航">
+        <button class="hc-nav-item active" data-tab="overview" type="button">
+          <span class="hc-nav-left">
+            <svg class="hc-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+            <span>总览</span>
+          </span>
+        </button>
+
+        <button class="hc-nav-item" data-tab="sandboxes" type="button">
+          <span class="hc-nav-left">
+            <svg class="hc-ico" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+            <span>沙箱实例</span>
+          </span>
+          <span class="hc-nav-count">3</span>
+        </button>
+
+        <button class="hc-nav-item" data-tab="models" type="button">
+          <span class="hc-nav-left">
+            <svg class="hc-ico" viewBox="0 0 24 24"><path d="M12 2v4"/><path d="M12 18v4"/><path d="M4.93 4.93l2.83 2.83"/><path d="M16.24 16.24l2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><circle cx="12" cy="12" r="4"/></svg>
+            <span>模型网关</span>
+          </span>
+          <span class="hc-nav-count">12</span>
+        </button>
+
+        <button class="hc-nav-item" data-tab="storage" type="button">
+          <span class="hc-nav-left">
+            <svg class="hc-ico" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+            <span>存储与接入</span>
+          </span>
+          <span class="hc-nav-count">2</span>
+        </button>
+      </nav>
+
+      <div class="hc-sidebar-bottom">
+        <div class="hc-ext-group">
+          <div class="hc-ext-title">运维工具</div>
+          <button class="hc-ext-link" type="button" onclick="showToast('打开 Grafana :3000')">
+            <span>Grafana 监控</span>
+            <svg class="hc-ico hc-ico-xs" viewBox="0 0 24 24"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+          </button>
+          <button class="hc-ext-link" type="button" onclick="showToast('打开 Headlamp :4466')">
+            <span>Headlamp K8s</span>
+            <svg class="hc-ico hc-ico-xs" viewBox="0 0 24 24"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+          </button>
+          <button class="hc-ext-link" type="button" onclick="showToast('打开 Agent Gateway UI :15000/ui')">
+            <span>Gateway 后台</span>
+            <svg class="hc-ico hc-ico-xs" viewBox="0 0 24 24"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+          </button>
+        </div>
+
+        <div class="hc-tenant-pill">
+          <span class="hc-mono" style="color:var(--hc-text-2)">tenant-dev</span>
+          <span class="hc-status" style="font-size:11px"><span class="hc-sdot hc-sdot-ok"></span>在线</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <section class="hc-main">
+      <header class="hc-topbar">
+        <div class="hc-topbar-title" id="pageTitle">总览</div>
+        <div class="hc-topbar-right">
+          <div class="hc-health-pill">
+            <span class="hc-sdot hc-sdot-ok"></span>
+            <span class="hc-mono">Rust Hub · 10 MiB</span>
+          </div>
+          <button class="hc-btn" type="button" onclick="showToast('状态已刷新')">
+            <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+            <span>刷新</span>
+          </button>
+          <button class="hc-btn hc-btn-primary" type="button" onclick="openLaunch()">
+            <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+            <span>启动沙箱</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="hc-body">
+        <!-- ==================== TAB 1: OVERVIEW ==================== -->
+        <div class="hc-page active" id="tab-overview">
+          <div class="hc-grid-3">
+            <div class="hc-card hc-kpi">
+              <div class="hc-kpi-top">
+                <span>运行中沙箱</span>
+                <svg class="hc-ico hc-ico-sm" style="color:var(--hc-text-3)" viewBox="0 0 24 24"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+              </div>
+              <div class="hc-kpi-num">2 <span class="hc-kpi-unit">/ 5 配额</span></div>
+              <div class="hc-bar"><div class="hc-bar-fill" style="width:40%"></div></div>
+              <div class="hc-kpi-meta"><span>1 个休眠中</span><span>闲置 30 分钟自动休眠</span></div>
+            </div>
+
+            <div class="hc-card hc-kpi">
+              <div class="hc-kpi-top">
+                <span>暖池认领延迟</span>
+                <span class="hc-pool-leds" title="WarmPool 2/2 可用"><span class="hc-led"></span><span class="hc-led"></span></span>
+              </div>
+              <div class="hc-kpi-num">18 <span class="hc-kpi-unit">ms</span></div>
+              <div class="hc-bar"><div class="hc-bar-fill" style="width:100%;opacity:0.45"></div></div>
+              <div class="hc-kpi-meta"><span>暖池 2/2 就绪</span><span>复用率 74% (busy_fork)</span></div>
+            </div>
+
+            <div class="hc-card hc-kpi">
+              <div class="hc-kpi-top">
+                <span>模型网关出口</span>
+                <span class="hc-status" style="font-size:11.5px"><span class="hc-sdot hc-sdot-ok"></span>正常</span>
+              </div>
+              <div class="hc-kpi-num">12 <span class="hc-kpi-unit">个可用模型</span></div>
+              <div class="hc-bar"><div class="hc-bar-fill" style="width:23%"></div></div>
+              <div class="hc-kpi-meta"><span>14 / 60 RPM</span><span>独立托管 · 沙箱零密钥</span></div>
+            </div>
+          </div>
+
+          <div class="hc-grid-overview">
+            <div class="hc-card">
+              <div class="hc-card-head">
+                <div>
+                  <div class="hc-card-title">活跃沙箱</div>
+                  <div class="hc-card-sub">运行中与可唤醒的工作区实例</div>
+                </div>
+                <button class="hc-btn hc-btn-ghost" type="button" onclick="switchTab('sandboxes')">
+                  <span>全部实例</span>
+                  <svg class="hc-ico hc-ico-xs" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              </div>
+
+              <div class="hc-inst-list">
+                <div class="hc-inst-row">
+                  <div class="hc-inst-main">
+                    <div class="hc-inst-title">
+                      <span class="hc-sdot hc-sdot-ok"></span>
+                      <span>云端主工作区</span>
+                      <span class="hc-tag hc-mono">busy_fork</span>
+                    </div>
+                    <div class="hc-inst-sub">
+                      <span class="hc-mono">s_7f6674bfc0e4</span>
+                      <span>·</span>
+                      <span>空闲 4 分钟</span>
+                    </div>
+                  </div>
+                  <!-- UNIFIED 28px Segmented Action Group -->
+                  <div class="hc-act-group">
+                    <button class="hc-act-btn primary-act" type="button" onclick="showToast('进入 DSH：/sessions/s_7f6674bfc0e4/')">
+                      <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+                      <span>进入 DSH</span>
+                    </button>
+                    <button class="hc-act-btn icon-only" data-tip="立即快照" type="button" onclick="showToast('已触发 S3 快照')">
+                      <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
+                    </button>
+                    <button class="hc-act-btn icon-only" data-tip="冷历史" type="button" onclick="openDrawer('s_7f6674bfc0e4','云端主工作区')">
+                      <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="hc-inst-row">
+                  <div class="hc-inst-main">
+                    <div class="hc-inst-title">
+                      <span class="hc-sdot hc-sdot-ok"></span>
+                      <span>并行重构任务</span>
+                      <span class="hc-tag">
+                        <svg class="hc-ico hc-ico-xs" viewBox="0 0 24 24"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></svg>
+                        <span>自动分叉</span>
+                      </span>
+                    </div>
+                    <div class="hc-inst-sub">
+                      <span class="hc-mono">s_a49c11d820e1</span>
+                      <span>·</span>
+                      <span>任务执行中</span>
+                    </div>
+                  </div>
+                  <div class="hc-act-group">
+                    <button class="hc-act-btn primary-act" type="button" onclick="showToast('进入 DSH：/sessions/s_a49c11d820e1/')">
+                      <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+                      <span>进入 DSH</span>
+                    </button>
+                    <button class="hc-act-btn icon-only" data-tip="立即快照" type="button" onclick="showToast('已触发 S3 快照')">
+                      <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
+                    </button>
+                    <button class="hc-act-btn icon-only" data-tip="冷历史" type="button" onclick="openDrawer('s_a49c11d820e1','并行重构任务')">
+                      <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="hc-inst-row">
+                  <div class="hc-inst-main">
+                    <div class="hc-inst-title">
+                      <span class="hc-sdot hc-sdot-warn"></span>
+                      <span>repo/payment-service</span>
+                      <span class="hc-tag">已休眠</span>
+                    </div>
+                    <div class="hc-inst-sub">
+                      <span class="hc-mono">s_45bb121149c3</span>
+                      <span>·</span>
+                      <span>工作区已归档至 S3</span>
+                    </div>
+                  </div>
+                  <div class="hc-act-group">
+                    <button class="hc-act-btn primary-act" type="button" onclick="showToast('正在唤醒 repo/payment-service...')">
+                      <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                      <span>唤醒</span>
+                    </button>
+                    <button class="hc-act-btn icon-only" data-tip="冷历史 (不唤醒)" type="button" onclick="openDrawer('s_45bb121149c3','repo/payment-service')">
+                      <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="hc-card">
+              <div class="hc-card-head">
+                <div>
+                  <div class="hc-card-title">最近调度动态</div>
+                  <div class="hc-card-sub">双轨调度与快照记录</div>
+                </div>
+              </div>
+              <div class="hc-feed">
+                <div class="hc-feed-item">
+                  <span class="hc-mono" style="color:var(--hc-text-3)">17:51</span>
+                  <div>主沙箱忙碌，自动分叉隔离实例</div>
+                  <span class="hc-mono" style="color:var(--hc-text-2)">21ms</span>
+                </div>
+                <div class="hc-feed-item">
+                  <span class="hc-mono" style="color:var(--hc-text-3)">17:48</span>
+                  <div>命中空闲工作区，直接复用实例</div>
+                  <span class="hc-mono" style="color:var(--hc-text-2)">4ms</span>
+                </div>
+                <div class="hc-feed-item">
+                  <span class="hc-mono" style="color:var(--hc-text-3)">17:48</span>
+                  <div>幂等键命中，拦截重复创建请求</div>
+                  <span class="hc-mono" style="color:var(--hc-text-3)">1ms</span>
+                </div>
+                <div class="hc-feed-item">
+                  <span class="hc-mono" style="color:var(--hc-text-3)">17:32</span>
+                  <div>工作区快照归档至 RustFS</div>
+                  <span class="hc-mono" style="color:var(--hc-text-3)">14.2MB</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== TAB 2: SANDBOXES ==================== -->
+        <div class="hc-page" id="tab-sandboxes">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+            <div class="hc-seg" id="sbFilter">
+              <button class="active" data-filter="all" type="button">全部 (4)</button>
+              <button data-filter="running" type="button">运行中 (2)</button>
+              <button data-filter="paused" type="button">休眠中 (1)</button>
+              <button data-filter="terminated" type="button">已销毁 (1)</button>
+            </div>
+            <div class="hc-search-wrap">
+              <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input class="hc-input" placeholder="搜索名称或 Session..." oninput="filterSandboxes(this.value)" />
+            </div>
+          </div>
+
+          <div class="hc-table-wrap">
+            <table class="hc-table" id="sbTable">
+              <thead>
+                <tr>
+                  <th>实例</th>
+                  <th>状态</th>
+                  <th>调度策略</th>
+                  <th>最近活跃</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr data-status="running">
+                  <td>
+                    <div style="font-weight:600">云端主工作区</div>
+                    <div class="hc-mono" style="font-size:11px;color:var(--hc-text-3)">s_7f6674bfc0e4</div>
+                  </td>
+                  <td><span class="hc-status"><span class="hc-sdot hc-sdot-ok"></span>运行中</span></td>
+                  <td><span class="hc-tag hc-mono">busy_fork</span></td>
+                  <td style="color:var(--hc-text-2)">4 分钟前</td>
+                  <td style="text-align:right">
+                    <div class="hc-act-group">
+                      <button class="hc-act-btn primary-act" type="button" onclick="showToast('进入 DSH：/sessions/s_7f6674bfc0e4/')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+                        <span>进入 DSH</span>
+                      </button>
+                      <button class="hc-act-btn icon-only" data-tip="触发快照" type="button" onclick="showToast('已触发快照')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
+                      </button>
+                      <button class="hc-act-btn icon-only" data-tip="休眠释放" type="button" onclick="showToast('已休眠实例')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
+                      </button>
+                      <button class="hc-act-btn icon-only" data-tip="冷历史" type="button" onclick="openDrawer('s_7f6674bfc0e4','云端主工作区')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                      </button>
+                      <button class="hc-act-btn icon-only danger" data-tip="销毁" type="button" onclick="showToast('已销毁实例')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <tr data-status="running">
+                  <td>
+                    <div style="font-weight:600;display:flex;align-items:center;gap:6px">
+                      <span>并行重构任务</span>
+                      <span class="hc-tag">
+                        <svg class="hc-ico hc-ico-xs" viewBox="0 0 24 24"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/></svg>
+                        <span>分叉</span>
+                      </span>
+                    </div>
+                    <div class="hc-mono" style="font-size:11px;color:var(--hc-text-3)">s_a49c11d820e1</div>
+                  </td>
+                  <td><span class="hc-status"><span class="hc-sdot hc-sdot-ok"></span>执行中</span></td>
+                  <td><span class="hc-tag hc-mono">busy_fork</span></td>
+                  <td style="color:var(--hc-text-2)">刚刚</td>
+                  <td style="text-align:right">
+                    <div class="hc-act-group">
+                      <button class="hc-act-btn primary-act" type="button" onclick="showToast('进入 DSH：/sessions/s_a49c11d820e1/')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+                        <span>进入 DSH</span>
+                      </button>
+                      <button class="hc-act-btn icon-only" data-tip="触发快照" type="button" onclick="showToast('已触发快照')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>
+                      </button>
+                      <button class="hc-act-btn icon-only" data-tip="冷历史" type="button" onclick="openDrawer('s_a49c11d820e1','并行重构任务')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                      </button>
+                      <button class="hc-act-btn icon-only danger" data-tip="销毁" type="button" onclick="showToast('已销毁分叉沙箱')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <tr data-status="paused">
+                  <td>
+                    <div style="font-weight:600">repo/payment-service</div>
+                    <div class="hc-mono" style="font-size:11px;color:var(--hc-text-3)">s_45bb121149c3</div>
+                  </td>
+                  <td><span class="hc-status"><span class="hc-sdot hc-sdot-warn"></span>休眠中</span></td>
+                  <td><span class="hc-tag hc-mono">dedicated</span></td>
+                  <td style="color:var(--hc-text-3)">42 分钟前</td>
+                  <td style="text-align:right">
+                    <div class="hc-act-group">
+                      <button class="hc-act-btn primary-act" type="button" onclick="showToast('正在从 S3 唤醒实例...')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                        <span>唤醒</span>
+                      </button>
+                      <button class="hc-act-btn icon-only" data-tip="冷历史" type="button" onclick="openDrawer('s_45bb121149c3','repo/payment-service')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                      </button>
+                      <button class="hc-act-btn icon-only danger" data-tip="销毁" type="button" onclick="showToast('已销毁休眠实例')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+                <tr data-status="terminated">
+                  <td>
+                    <div style="font-weight:500;color:var(--hc-text-2)">Rust Hub E2E Verify</div>
+                    <div class="hc-mono" style="font-size:11px;color:var(--hc-text-3)">s_da3a19952cea</div>
+                  </td>
+                  <td><span class="hc-status muted"><span class="hc-sdot hc-sdot-muted"></span>已销毁</span></td>
+                  <td><span class="hc-tag hc-mono">busy_fork</span></td>
+                  <td style="color:var(--hc-text-3)">1 小时前</td>
+                  <td style="text-align:right">
+                    <div class="hc-act-group">
+                      <button class="hc-act-btn" type="button" onclick="openDrawer('s_da3a19952cea','Rust Hub E2E Verify')">
+                        <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                        <span>查看历史</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- ==================== TAB 3: MODELS ==================== -->
+        <div class="hc-page" id="tab-models">
+          <div class="hc-card">
+            <div class="hc-card-head">
+              <div>
+                <div class="hc-card-title" style="display:flex;align-items:center;gap:8px">
+                  <span>独立 Agent Gateway 模型池</span>
+                  <span class="hc-status" style="font-size:11.5px"><span class="hc-sdot hc-sdot-ok"></span>在线 · 12 模型</span>
+                </div>
+                <div class="hc-card-sub">代理出口 <span class="hc-mono">:8088</span> · 上游密钥由独立网关托管，沙箱零明文密钥</div>
+              </div>
+              <div style="display:flex;gap:8px">
+                <button class="hc-btn hc-btn-sm" type="button" onclick="showToast('已同步 12 个模型到所有运行中沙箱')">
+                  <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                  <span>同步到沙箱</span>
+                </button>
+                <button class="hc-btn hc-btn-primary hc-btn-sm" type="button" onclick="showToast('打开 Agent Gateway 管理台 :15000/ui')">
+                  <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+                  <span>管理 Provider</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="hc-model-grid">
+              <div class="hc-model-item"><span class="hc-model-name">deepseek-v4.1-flash-1017</span><span class="hc-model-vendor">venus</span></div>
+              <div class="hc-model-item"><span class="hc-model-name">deepseek-flash</span><span class="hc-model-vendor">deepseek</span></div>
+              <div class="hc-model-item"><span class="hc-model-name">deepseek-v4-pro</span><span class="hc-model-vendor">deepseek</span></div>
+              <div class="hc-model-item"><span class="hc-model-name">deepseek-v4-flash</span><span class="hc-model-vendor">deepseek</span></div>
+              <div class="hc-model-item"><span class="hc-model-name">qwen4-max</span><span class="hc-model-vendor">venus</span></div>
+              <div class="hc-model-item"><span class="hc-model-name">qwen3.8-max</span><span class="hc-model-vendor">venus</span></div>
+              <div class="hc-model-item"><span class="hc-model-name">kimi-k2.7-code</span><span class="hc-model-vendor">venus</span></div>
+              <div class="hc-model-item"><span class="hc-model-name">kimi-k3</span><span class="hc-model-vendor">venus</span></div>
+              <div class="hc-model-item"><span class="hc-model-name">glm-5.4</span><span class="hc-model-vendor">venus</span></div>
+              <div class="hc-model-item"><span class="hc-model-name">doubao-seed-2.1-pro</span><span class="hc-model-vendor">venus</span></div>
+              <div class="hc-model-item"><span class="hc-model-name">minimax-m3</span><span class="hc-model-vendor">venus</span></div>
+              <div class="hc-model-item"><span class="hc-model-name">deepseek-v4-flash-vision</span><span class="hc-model-vendor">deepseek</span></div>
+            </div>
+          </div>
+
+          <div class="hc-card">
+            <div class="hc-card-head">
+              <div>
+                <div class="hc-card-title">Hub 兜底密钥与限流配额</div>
+                <div class="hc-card-sub">AES-256-GCM 加密托管 · 当前租户限流 60 RPM</div>
+              </div>
+              <button class="hc-btn hc-btn-sm" type="button" onclick="showToast('打开兜底 Provider 配置')">
+                <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                <span>新增兜底 Provider</span>
+              </button>
+            </div>
+            <div class="hc-kv-list">
+              <div class="hc-kv-row"><span>当前请求速率</span><span class="hc-mono">14 / 60 RPM</span></div>
+              <div class="hc-kv-row"><span>今日累计调用</span><span class="hc-mono">1,428 次 · 0 次限流</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== TAB 4: STORAGE & ACCESS ==================== -->
+        <div class="hc-page" id="tab-storage">
+          <div class="hc-card">
+            <div class="hc-card-head">
+              <div>
+                <div class="hc-card-title">工作区持久化快照</div>
+                <div class="hc-card-sub">对象存储：RustFS S3 (<span class="hc-mono">agent-workspaces</span> · 已用 28.6 MB / 4 GiB)</div>
+              </div>
+              <span class="hc-status" style="font-size:11.5px"><span class="hc-sdot hc-sdot-ok"></span>S3 已连接</span>
+            </div>
+
+            <div class="hc-inst-list">
+              <div class="hc-inst-row">
+                <div class="hc-inst-main">
+                  <div class="hc-inst-title"><span class="hc-mono" style="font-size:12.5px">ws_9d8000a24178</span></div>
+                  <div class="hc-inst-sub"><span>云端主工作区</span><span>·</span><span class="hc-mono">14.2 MB</span><span>·</span><span>更新于 17:32</span></div>
+                </div>
+                <div class="hc-act-group">
+                  <button class="hc-act-btn primary-act" type="button" onclick="openLaunch()">
+                    <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                    <span>从此卷启动</span>
+                  </button>
+                </div>
+              </div>
+              <div class="hc-inst-row">
+                <div class="hc-inst-main">
+                  <div class="hc-inst-title"><span class="hc-mono" style="font-size:12.5px">ws_16785c08b8ff</span></div>
+                  <div class="hc-inst-sub"><span>repo/payment-service</span><span>·</span><span class="hc-mono">14.4 MB</span><span>·</span><span>更新于 16:40</span></div>
+                </div>
+                <div class="hc-act-group">
+                  <button class="hc-act-btn primary-act" type="button" onclick="openLaunch()">
+                    <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                    <span>从此卷启动</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hc-grid-2">
+            <div class="hc-card">
+              <div class="hc-card-title">DSH 客户端插件</div>
+              <div class="hc-card-sub" style="margin-top:-6px">在本地电脑终端执行即可安装或幂等升级（本地/云端模型自动隔离）</div>
+              <div class="hc-code">
+                <span>curl -fsSL http://hub.example.com:3200/plugin/install.sh | bash</span>
+                <button class="hc-icon-btn" type="button" onclick="showToast('已复制一键安装命令')" title="复制命令">
+                  <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                </button>
+              </div>
+              <div class="hc-kv-list" style="margin-top:2px">
+                <div class="hc-kv-row"><span>网络隔离策略</span><span class="hc-status" style="font-size:11.5px"><span class="hc-sdot hc-sdot-ok"></span>禁止东西向直连</span></div>
+                <div class="hc-kv-row"><span>默认调度策略</span><span class="hc-mono">busy_fork</span></div>
+              </div>
+            </div>
+
+            <div class="hc-card">
+              <div class="hc-card-title">Hub 连接凭据</div>
+              <div style="display:flex;flex-direction:column;gap:10px">
+                <label style="font-size:11.5px;color:var(--hc-text-2)">控制面地址
+                  <input class="hc-input hc-mono" style="margin-top:4px" value="http://hub.example.com:3100" />
+                </label>
+                <label style="font-size:11.5px;color:var(--hc-text-2)">访问令牌
+                  <input class="hc-input hc-mono" style="margin-top:4px" type="password" value="dev-user-token" />
+                </label>
+                <div style="display:flex;justify-content:flex-end">
+                  <button class="hc-btn hc-btn-primary hc-btn-sm" type="button" onclick="showToast('连接凭据已更新')">保存配置</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Launch Sandbox Modal -->
+  <div class="hc-overlay" id="launchModal" onclick="if(event.target===this) closeLaunch()">
+    <div class="hc-modal">
+      <div class="hc-card-head">
+        <div>
+          <div style="font-weight:600;font-size:14px">启动云端沙箱</div>
+          <div style="font-size:11.5px;color:var(--hc-text-3)">OpenKruise WarmPool 毫秒级认领，自动携带幂等键</div>
+        </div>
+        <button class="hc-icon-btn" type="button" onclick="closeLaunch()" aria-label="关闭">
+          <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div>
+        <div style="font-size:11.5px;color:var(--hc-text-2);margin-bottom:6px">调度策略</div>
+        <div class="hc-policy-grid" id="policyPicker">
+          <button class="hc-policy-opt selected" data-policy="busy_fork" type="button">
+            <div style="font-weight:600;font-size:12px">busy_fork</div>
+            <div style="font-size:10.5px;color:var(--hc-text-3);margin-top:2px">空载复用，忙时分叉</div>
+          </button>
+          <button class="hc-policy-opt" data-policy="dedicated" type="button">
+            <div style="font-weight:600;font-size:12px">dedicated</div>
+            <div style="font-size:10.5px;color:var(--hc-text-3);margin-top:2px">1:1 强制独占沙箱</div>
+          </button>
+          <button class="hc-policy-opt" data-policy="reuse_workspace" type="button">
+            <div style="font-weight:600;font-size:12px">reuse</div>
+            <div style="font-size:10.5px;color:var(--hc-text-3);margin-top:2px">复用同工作区实例</div>
+          </button>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <label style="font-size:11.5px;color:var(--hc-text-2)">实例名称
+          <input class="hc-input" style="margin-top:4px" value="Feature Refactor" />
+        </label>
+        <label style="font-size:11.5px;color:var(--hc-text-2)">工作区来源
+          <select class="hc-input" style="margin-top:4px">
+            <option>空白工作区</option>
+            <option>挂载快照卷 (ws_9d8000a2)</option>
+            <option>克隆 Git 仓库</option>
+          </select>
+        </label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px">
+        <button class="hc-btn" type="button" onclick="closeLaunch()">取消</button>
+        <button class="hc-btn hc-btn-primary" type="button" onclick="confirmLaunch()">确认启动</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cold History Drawer -->
+  <div class="hc-drawer-wrap" id="historyDrawer" onclick="if(event.target===this) closeDrawer()">
+    <div class="hc-drawer">
+      <div class="hc-card-head">
+        <div>
+          <div style="font-weight:600;font-size:14px" id="drawerTitle">冷历史</div>
+          <div class="hc-mono" style="font-size:11px;color:var(--hc-text-3)" id="drawerSub">Postgres 直读 · 不唤醒沙箱</div>
+        </div>
+        <button class="hc-icon-btn" type="button" onclick="closeDrawer()" aria-label="关闭">
+          <svg class="hc-ico hc-ico-sm" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="hc-feed">
+        <div class="hc-feed-item">
+          <span class="hc-mono" style="color:var(--hc-text-3)">16:56</span>
+          <div>从 WarmPool 认领沙箱，挂载工作区</div>
+          <span class="hc-mono" style="color:var(--hc-text-3)">18ms</span>
+        </div>
+        <div class="hc-feed-item">
+          <span class="hc-mono" style="color:var(--hc-text-3)">16:56</span>
+          <div>同步独立 Agent Gateway 12 个模型</div>
+          <span class="hc-mono" style="color:var(--hc-text-3)">#2</span>
+        </div>
+        <div class="hc-feed-item">
+          <span class="hc-mono" style="color:var(--hc-text-3)">17:04</span>
+          <div>模型完成本轮任务，变更 3 个文件</div>
+          <span class="hc-mono" style="color:var(--hc-text-3)">#3</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hc-toast" id="hcToast"></div>
+</div>
+
+<script>
+  const titles = {
+    overview: "总览",
+    sandboxes: "沙箱实例",
+    models: "模型网关",
+    storage: "存储与接入"
+  };
+
+  function switchTab(key) {
+    document.querySelectorAll(".hc-nav-item").forEach((el) => {
+      el.classList.toggle("active", el.dataset.tab === key);
+    });
+    document.querySelectorAll(".hc-page").forEach((el) => {
+      el.classList.toggle("active", el.id === "tab-" + key);
+    });
+    if (titles[key]) document.getElementById("pageTitle").textContent = titles[key];
+  }
+  document.querySelectorAll(".hc-nav-item").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+  const root = document.getElementById("hcRoot");
+  document.querySelectorAll("#paletteBar .hc-palette-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("#paletteBar .hc-palette-btn").forEach((x) => x.classList.remove("active"));
+      btn.classList.add("active");
+      root.dataset.palette = btn.dataset.palette;
+    });
+  });
+
+  let activeFilter = "all";
+  let searchText = "";
+  function applySandboxFilters() {
+    document.querySelectorAll("#sbTable tbody tr").forEach((tr) => {
+      const okStatus = activeFilter === "all" || tr.dataset.status === activeFilter;
+      const okText = !searchText || tr.textContent.toLowerCase().includes(searchText);
+      tr.style.display = okStatus && okText ? "" : "none";
+    });
+  }
+  document.querySelectorAll("#sbFilter button").forEach((b) => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("#sbFilter button").forEach((x) => x.classList.remove("active"));
+      b.classList.add("active");
+      activeFilter = b.dataset.filter;
+      applySandboxFilters();
+    });
+  });
+  function filterSandboxes(val) { searchText = (val || "").trim().toLowerCase(); applySandboxFilters(); }
+
+  let selectedPolicy = "busy_fork";
+  document.querySelectorAll("#policyPicker .hc-policy-opt").forEach((opt) => {
+    opt.addEventListener("click", () => {
+      document.querySelectorAll("#policyPicker .hc-policy-opt").forEach((x) => x.classList.remove("selected"));
+      opt.classList.add("selected");
+      selectedPolicy = opt.dataset.policy;
+    });
+  });
+  function openLaunch() { document.getElementById("launchModal").classList.add("open"); }
+  function closeLaunch() { document.getElementById("launchModal").classList.remove("open"); }
+  function confirmLaunch() { closeLaunch(); showToast("已提交调度（策略：" + selectedPolicy + "）"); }
+
+  function openDrawer(sid, title) {
+    document.getElementById("drawerTitle").textContent = "冷历史 · " + title;
+    document.getElementById("drawerSub").textContent = sid + " · Postgres 直读";
+    document.getElementById("historyDrawer").classList.add("open");
+  }
+  function closeDrawer() { document.getElementById("historyDrawer").classList.remove("open"); }
+
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = document.getElementById("hcToast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+</script>
+</body>
+</html>
