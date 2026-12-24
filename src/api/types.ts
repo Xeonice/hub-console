@@ -268,6 +268,14 @@ export interface ModelMetric {
   costUsd: number;
 }
 
+export interface McpToolMetric {
+  mcpClient: string;
+  mcpToolName: string;
+  calls: number;
+  errors: number;
+  p95Ms: number | null;
+}
+
 export interface ObservabilitySummary {
   available: boolean;
   error?: string;
@@ -297,12 +305,32 @@ export interface TelemetryResponse {
   summary: Record<string, unknown>;
 }
 
+export interface ConsoleConfigResponse {
+  hubPublicUrl: string;
+  grafanaUrl?: string;
+  prometheusUrl?: string;
+  headlampUrl?: string;
+  agentGatewayUrl?: string;
+  agentGatewayUiUrl?: string;
+  egressGatewayUrl?: string | null;
+  authMode: "standalone" | "dual" | "jwks";
+  controlPlanePublicUrl?: string | null;
+  zeroSecretSandbox?: boolean;
+  defaultSchedulingPolicy: SchedulingPolicy;
+  maxSandboxesPerTenant: number;
+  idlePauseMinutes: number;
+  runtime: string;
+  version: string;
+}
+
 export interface OpsOverviewResponse {
   fetchedAt: string;
   runtime: string;
   version: string;
   processRssBytes?: number | null;
   tenantId: string;
+  principalId?: string;
+  authMode?: "standalone" | "dual" | "jwks";
   sessions: SessionSummary[];
   workspaces: WorkspaceSnapshotSummary[];
   usage: TenantUsageSummary | null;
@@ -327,5 +355,6 @@ export interface OpsOverviewResponse {
     workspaceS3Bucket?: string;
     storeMode: string;
     trafficPolicyEnforced?: boolean;
+    zeroSecretSandbox?: boolean;
   };
 }

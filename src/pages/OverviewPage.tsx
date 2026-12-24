@@ -219,17 +219,17 @@ export function OverviewPage({
           </div>
         </div>
 
-        {/* Card 3: Independent Agent Gateway Models + TTFT P95 + Cost */}
+        {/* Card 3: Standalone Bifrost AI & MCP Gateway Models + TTFT P95 + Cost */}
         <div
           className="hc-card flex cursor-pointer flex-col gap-2 px-[18px] py-4 transition hover:border-[var(--hc-border-strong)]"
           onClick={() => onNavigateTelemetry("l3")}
-          title="点击查看 L3 GenAI 延迟与成本趋势"
+          title="点击查看 L3 Bifrost GenAI & MCP 延迟与成本趋势"
         >
           <div
             className="flex items-center justify-between text-xs font-medium"
             style={{ color: "var(--hc-text-2)" }}
           >
-            <span>模型网关与成本</span>
+            <span>Bifrost 网关与成本</span>
             <span className="inline-flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--hc-text)" }}>
               <span className={`hc-sdot ${agentGateway?.healthy ? "hc-sdot-ok" : "hc-sdot-err"}`} />
               <span>{agentGateway?.healthy ? "正常" : "异常"}</span>

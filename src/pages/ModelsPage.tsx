@@ -99,7 +99,7 @@ export function ModelsPage({
             {slo?.ttftP95Sec != null ? `${slo.ttftP95Sec.toFixed(2)} s` : "—"}
           </div>
           <div className="hc-mono text-[11px]" style={{ color: "var(--hc-text-3)" }}>
-            独立 Agent Gateway 实测
+            独立 Bifrost Gateway 实测
           </div>
         </div>
 
@@ -135,7 +135,7 @@ export function ModelsPage({
             {fmtUsd(slo?.totalCostUsd ?? 0)}
           </div>
           <div className="hc-mono text-[11px]" style={{ color: "var(--hc-text-3)" }}>
-            活跃并发 {slo?.gatewayActiveRequests ?? 0} · 限流 {slo?.gatewayShedRequests ?? 0}
+            活跃并发 {slo?.gatewayActiveRequests ?? 0} · 异常 {slo?.gatewayShedRequests ?? 0}
           </div>
         </div>
       </div>
@@ -146,7 +146,7 @@ export function ModelsPage({
           <div>
             <div className="flex items-center gap-2.5">
               <h2 className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--hc-text)" }}>
-                独立 Agent Gateway 模型池
+                独立 Bifrost 模型与 MCP 网关
               </h2>
               <span className="inline-flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--hc-text)" }}>
                 <span className={`hc-sdot ${agentGateway?.healthy ? "hc-sdot-ok" : "hc-sdot-err"}`} />
@@ -156,7 +156,7 @@ export function ModelsPage({
               </span>
             </div>
             <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
-              代理出口 <span className="hc-mono">{agentGateway?.publicProxyUrl || ":8088"}</span> · 所有上游 API Key 与路由均由独立 Agent Gateway 统一托管，Hub 与沙箱均不保存明文密钥
+              代理出口 <span className="hc-mono">{agentGateway?.publicProxyUrl || ":8088"}</span> · 所有上游 API Key、MCP Server 与 OAuth2 均由独立 Bifrost Gateway 统一托管，Hub 与沙箱均不保存明文密钥
             </p>
           </div>
 
@@ -186,7 +186,7 @@ export function ModelsPage({
                 className="hc-btn hc-btn-primary hc-btn-sm no-underline"
               >
                 <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.7} />
-                <span>管理 Provider</span>
+                <span>Bifrost 控制台</span>
               </a>
             )}
           </div>
@@ -337,13 +337,19 @@ export function ModelsPage({
               </span>
             </div>
             <div className="flex items-center justify-between gap-2 py-2.5" style={{ borderColor: "var(--hc-border)" }}>
+              <span style={{ color: "var(--hc-text-2)" }}>集中 MCP OAuth2 入口</span>
+              <span className="hc-mono truncate text-[11px]" style={{ color: "var(--hc-text)" }}>
+                {agentGateway?.endpoints?.mcpUrl || "—"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-2 py-2.5" style={{ borderColor: "var(--hc-border)" }}>
               <span style={{ color: "var(--hc-text-2)" }}>租户限流阈值</span>
               <span className="hc-mono" style={{ color: "var(--hc-text)" }}>
                 {usage?.rateLimitRpm ?? 60} RPM
               </span>
             </div>
             <div className="flex items-center justify-between gap-2 py-2.5 last:pb-0.5" style={{ borderColor: "var(--hc-border)" }}>
-              <span style={{ color: "var(--hc-text-2)" }}>网关活跃 / 拒绝请求</span>
+              <span style={{ color: "var(--hc-text-2)" }}>网关活跃 / 异常请求</span>
               <span className="hc-mono" style={{ color: "var(--hc-text)" }}>
                 {slo?.gatewayActiveRequests ?? 0} / {slo?.gatewayShedRequests ?? 0}
               </span>

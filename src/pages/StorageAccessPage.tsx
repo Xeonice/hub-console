@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Activity, Check, Copy, FileCode2, HardDrive, Play, Save } from "lucide-react";
+import { Activity, Check, Copy, FileCode2, HardDrive, LogIn, Play, Save, ShieldCheck } from "lucide-react";
+import { buildControlPlaneLoginUrl } from "../api/auth";
 import type { ConnectionConfig, HubApiClient } from "../api/client";
 import type { OpsOverviewResponse, TelemetryLayer } from "../api/types";
 import { ProfileModal } from "../components/ProfileModal";
@@ -8,6 +9,9 @@ interface Props {
   overview: OpsOverviewResponse;
   config: ConnectionConfig;
   api: HubApiClient;
+  authMode?: "standalone" | "dual" | "jwks";
+  principalId?: string;
+  controlPlanePublicUrl?: string | null;
   onLaunchFromWorkspace: (workspaceId: string) => void;
   onNavigateTelemetry: (layer: TelemetryLayer) => void;
   onSaveConfig: (next: ConnectionConfig) => void;
@@ -28,6 +32,9 @@ export function StorageAccessPage({
   overview,
   config,
   api,
+  authMode = "dual",
+  principalId,
+  controlPlanePublicUrl,
   onLaunchFromWorkspace,
   onNavigateTelemetry,
   onSaveConfig,
@@ -273,53 +280,93 @@ export function StorageAccessPage({
         </div>
 
         <div className="hc-card flex flex-col gap-3 px-[18px] py-4">
-          <div>
-            <h2 className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--hc-text)" }}>
-              Hub 连接凭据
-            </h2>
-            <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
-              浏览器直连 Rust 控制面 REST API，支持 `token:tenantId` 切换租户
-            </p>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--hc-text)" }}>
+                {authMode === "jwks" ? "统一身份会话" : "Hub 连接凭据"}
+              </h2>
+              <p className="mt-0.5 text-[11.5px]" style={{ color: "var(--hc-text-3)" }}>
+                {authMode === "jwks"
+                  ? "已由 control-plane Ed25519 JWKS 统一接管认证，本地不存储静态访问令牌"
+                  : "当前处于兼容调试模式（支持切换 control-plane SSO 或本地 token:tenantId）"}
+              </p>
+            </div>
+            <ShieldCheck className="h-4 w-4 shrink-0" strokeWidth={1.7} style={{ color: "var(--hc-ok)" }} />
           </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              onSaveConfig({ hubUrl: hubUrl.trim().replace(/\/+$/, ""), token: token.trim() });
-            }}
-            className="flex flex-col gap-3"
-          >
-            <div>
-              <label className="mb-1 block text-[11.5px]" style={{ color: "var(--hc-text-2)" }}>
-                控制面地址（留空使用同源代理）
-              </label>
-              <input
-                value={hubUrl}
-                onChange={(e) => setHubUrl(e.target.value)}
-                placeholder="http://127.0.0.1:3100"
-                className="hc-input hc-mono"
-              />
+          {authMode === "jwks" ? (
+            <div className="divide-y text-xs" style={{ borderColor: "var(--hc-border)" }}>
+              <div className="flex items-center justify-between py-2" style={{ borderColor: "var(--hc-border)" }}>
+                <span style={{ color: "var(--hc-text-2)" }}>鉴权模式</span>
+                <span className="hc-mono" style={{ color: "var(--hc-text)" }}>jwks (Ed25519)</span>
+              </div>
+              <div className="flex items-center justify-between py-2" style={{ borderColor: "var(--hc-border)" }}>
+                <span style={{ color: "var(--hc-text-2)" }}>当前主体 / 租户</span>
+                <span className="hc-mono" style={{ color: "var(--hc-text)" }}>
+                  {principalId || "—"} @ {overview.tenantId}
+                </span>
+              </div>
+              <div className="flex items-center justify-between py-2 last:pb-0" style={{ borderColor: "var(--hc-border)" }}>
+                <span style={{ color: "var(--hc-text-2)" }}>Zero-Secret 沙箱</span>
+                <span className="hc-mono" style={{ color: "var(--hc-text)" }}>
+                  {overview.config.zeroSecretSandbox ? "enabled" : "phase1-bundle"}
+                </span>
+              </div>
+              {controlPlanePublicUrl && (
+                <div className="flex justify-end pt-3">
+                  <a
+                    href={buildControlPlaneLoginUrl(controlPlanePublicUrl)}
+                    className="hc-btn hc-btn-sm no-underline"
+                  >
+                    <LogIn className="h-3.5 w-3.5" strokeWidth={1.7} />
+                    <span>切换账号 / 重新登录</span>
+                  </a>
+                </div>
+              )}
             </div>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onSaveConfig({ hubUrl: hubUrl.trim().replace(/\/+$/, ""), token: token.trim() });
+              }}
+              className="flex flex-col gap-3"
+            >
+              <div>
+                <label className="mb-1 block text-[11.5px]" style={{ color: "var(--hc-text-2)" }}>
+                  控制面地址（留空使用同源代理）
+                </label>
+                <input
+                  value={hubUrl}
+                  onChange={(e) => setHubUrl(e.target.value)}
+                  placeholder="http://127.0.0.1:3100"
+                  className="hc-input hc-mono"
+                />
+              </div>
 
-            <div>
-              <label className="mb-1 block text-[11.5px]" style={{ color: "var(--hc-text-2)" }}>
-                访问令牌
-              </label>
-              <input
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                type="password"
-                className="hc-input hc-mono"
-              />
-            </div>
+              <div>
+                <label className="mb-1 block text-[11.5px]" style={{ color: "var(--hc-text-2)" }}>
+                  访问令牌（{authMode} 模式）
+                </label>
+                <input
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  type="password"
+                  className="hc-input hc-mono"
+                />
+              </div>
 
-            <div className="flex justify-end pt-0.5">
-              <button type="submit" className="hc-btn hc-btn-primary hc-btn-sm">
-                <Save className="h-3.5 w-3.5" strokeWidth={1.7} />
-                <span>保存配置</span>
-              </button>
-            </div>
-          </form>
+              <div className="flex items-center justify-between pt-0.5">
+                <span className="hc-mono text-[11px]" style={{ color: "var(--hc-text-3)" }}>
+                  {principalId ? `主体：${principalId}` : `模式：${authMode}`}
+                </span>
+                <button type="submit" className="hc-btn hc-btn-primary hc-btn-sm">
+                  <Save className="h-3.5 w-3.5" strokeWidth={1.7} />
+                  <span>保存配置</span>
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       </div>
 

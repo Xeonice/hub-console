@@ -7,18 +7,28 @@ import {
   Cpu,
   Database,
   LayoutDashboard,
+  LogIn,
   Moon,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Sun,
 } from "lucide-react";
 import {
+  buildControlPlaneLoginUrl,
+  clearStoredToken,
+  consumeSsoCallbackToken,
+  decodeJwtPerms,
+} from "./api/auth";
+import {
+  ApiRequestError,
   HubApiClient,
   loadConnectionConfig,
   saveConnectionConfig,
   type ConnectionConfig,
 } from "./api/client";
 import type {
+  ConsoleConfigResponse,
   CreateSessionRequest,
   OpsOverviewResponse,
   SessionSummary,
@@ -51,14 +61,21 @@ function formatRss(bytes?: number | null): string | null {
 
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => loadInitialTheme());
-  const [conn, setConn] = useState<ConnectionConfig>(() => loadConnectionConfig());
+  const [conn, setConn] = useState<ConnectionConfig>(() => {
+    const ssoToken = consumeSsoCallbackToken();
+    const base = loadConnectionConfig();
+    return ssoToken ? { ...base, token: ssoToken } : base;
+  });
   const api = useMemo(() => new HubApiClient(conn), [conn]);
+  const tokenInfo = useMemo(() => decodeJwtPerms(conn.token), [conn.token]);
 
+  const [consoleCfg, setConsoleCfg] = useState<ConsoleConfigResponse | null>(null);
   const [tab, setTab] = useState<TabKey>("overview");
   const [telemetryLayer, setTelemetryLayer] = useState<TelemetryLayer>("l1");
   const [overview, setOverview] = useState<OpsOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [authRequired, setAuthRequired] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [launchOpen, setLaunchOpen] = useState(false);
   const [launchWorkspaceId, setLaunchWorkspaceId] = useState<string | undefined>(undefined);
@@ -71,23 +88,120 @@ export function App() {
     window.localStorage.setItem(LS_THEME, theme);
   }, [theme]);
 
+  useEffect(() => {
+    let active = true;
+    void api
+      .getConsoleConfig()
+      .then((cfg) => {
+        if (active) setConsoleCfg(cfg);
+      })
+      .catch(() => {
+        // Non-fatal: fallback to overview config
+      });
+    return () => {
+      active = false;
+    };
+  }, [api]);
+
   const showToast = useCallback((text: string, isError = false) => {
     setToast({ text, isError });
     window.setTimeout(() => setToast(null), 3500);
   }, []);
 
+  const authMode = consoleCfg?.authMode ?? overview?.authMode ?? "dual";
+  const cpPublicUrl = consoleCfg?.controlPlanePublicUrl ?? null;
+  const isStrictJwks = authMode === "jwks";
+  const canViewOps = tokenInfo.hasOpsRead;
+
+  // Ensure non-ops users don't remain stuck on hidden ops tabs
+  useEffect(() => {
+    if (!canViewOps && (tab === "overview" || tab === "telemetry" || tab === "models")) {
+      setTab("sandboxes");
+    }
+  }, [canViewOps, tab]);
+
   const refresh = useCallback(async () => {
+    if (isStrictJwks && (!conn.token || !tokenInfo.isCpAccess || tokenInfo.expired)) {
+      setAuthRequired(true);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     try {
-      const data = await api.getOverview();
-      setOverview(data);
+      if (canViewOps) {
+        const data = await api.getOverview();
+        setOverview(data);
+      } else {
+        // Ordinary project members use scoped endpoints without triggering /api/ops/overview 403
+        const [sessRes, wsRes] = await Promise.all([
+          api.listSessions(),
+          api.listWorkspaces().catch(() => ({ workspaces: [] })),
+        ]);
+        const fallbackCfg = consoleCfg;
+        setOverview({
+          fetchedAt: new Date().toISOString(),
+          runtime: fallbackCfg?.runtime || "rust-axum",
+          version: fallbackCfg?.version || "0.3.0",
+          tenantId: tokenInfo.tenantId || "tenant",
+          principalId: tokenInfo.principalId,
+          authMode,
+          sessions: sessRes.sessions,
+          workspaces: wsRes.workspaces,
+          usage: null,
+          metrics: {
+            claimsTotal: 0,
+            avgClaimMs: 0,
+            selfHealsTotal: 0,
+            idlePausesTotal: 0,
+            workspaceSnapshotsTotal: 0,
+            workspaceSnapshotBytesTotal: 0,
+            llmRateLimitedTotal: 0,
+            scheduleReusedTotal: 0,
+            scheduleBusyForkedTotal: 0,
+            scheduleDedicatedTotal: 0,
+            scheduleIdempotencyHitsTotal: 0,
+            sandboxesByStatus: {},
+          },
+          agentGateway: {
+            enabled: false,
+            healthy: false,
+            publicProxyUrl: "",
+            internalProxyUrl: "",
+            uiPublicUrl: "",
+            endpoints: { openaiBaseUrl: "", anthropicBaseUrl: "", mcpUrl: "" },
+            models: [],
+          },
+          providers: [],
+          config: {
+            hubPublicUrl: fallbackCfg?.hubPublicUrl || "",
+            grafanaUrl: "",
+            prometheusUrl: "",
+            headlampUrl: "",
+            agentGatewayUrl: "",
+            agentGatewayUiUrl: "",
+            maxSandboxesPerTenant: fallbackCfg?.maxSandboxesPerTenant ?? 5,
+            idlePauseMinutes: fallbackCfg?.idlePauseMinutes ?? 30,
+            defaultSchedulingPolicy: fallbackCfg?.defaultSchedulingPolicy || "busy_fork",
+            workspaceStorageMode: "s3",
+            storeMode: "postgres",
+            trafficPolicyEnforced: true,
+            zeroSecretSandbox: fallbackCfg?.zeroSecretSandbox,
+          },
+        });
+      }
+      setAuthRequired(false);
       setError("");
     } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 401 && isStrictJwks) {
+        clearStoredToken();
+        setAuthRequired(true);
+      }
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, authMode, canViewOps, conn.token, consoleCfg, isStrictJwks, tokenInfo]);
 
   useEffect(() => {
     void refresh();
@@ -125,9 +239,55 @@ export function App() {
   };
 
   const navigateToTelemetry = useCallback((layer: TelemetryLayer) => {
+    if (!canViewOps) return;
     setTelemetryLayer(layer);
     setTab("telemetry");
-  }, []);
+  }, [canViewOps]);
+
+  if (authRequired) {
+    return (
+      <div
+        className="flex min-h-screen items-center justify-center p-6"
+        style={{ background: "var(--hc-bg)", color: "var(--hc-text)" }}
+      >
+        <div
+          className="hc-card flex w-full max-w-md flex-col gap-4 p-6 text-center"
+          style={{ border: "1px solid var(--hc-border)" }}
+        >
+          <div
+            className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl"
+            style={{ background: "var(--hc-logo-bg)", color: "var(--hc-logo-fg)" }}
+          >
+            <ShieldCheck className="h-5 w-5" strokeWidth={1.8} />
+          </div>
+          <div>
+            <h1 className="text-[16px] font-semibold tracking-tight">
+              需要通过统一控制面登录
+            </h1>
+            <p className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--hc-text-3)" }}>
+              当前 Hub 运行在严格 Ed25519 JWKS 鉴权模式（<span className="hc-mono">authMode=jwks</span>），已禁用本地手工令牌。请前往控制面完成身份认证。
+            </p>
+          </div>
+          {cpPublicUrl ? (
+            <a
+              href={buildControlPlaneLoginUrl(cpPublicUrl)}
+              className="hc-btn hc-btn-primary w-full justify-center no-underline"
+            >
+              <LogIn className="h-3.5 w-3.5" strokeWidth={1.8} />
+              <span>前往 Control Plane 登录</span>
+            </a>
+          ) : (
+            <div
+              className="rounded-lg px-3 py-2 text-xs"
+              style={{ background: "var(--hc-surface-2)", color: "var(--hc-text-2)" }}
+            >
+              未配置 <span className="hc-mono">CP_PUBLIC_URL</span>，请联系管理员确认控制面入口。
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const activeCount = overview
     ? overview.sessions.filter((s) => s.status !== "terminated").length
@@ -142,30 +302,35 @@ export function App() {
   const targetsUp = obs?.targets?.up ?? 0;
   const targetsTotal = obs?.targets?.total ?? 0;
 
-  const navItems: Array<{
+  const allNavItems: Array<{
     key: TabKey;
     label: string;
     icon: typeof LayoutDashboard;
     count?: number | string;
+    opsOnly?: boolean;
   }> = [
-    { key: "overview", label: "总览", icon: LayoutDashboard },
+    { key: "overview", label: "总览", icon: LayoutDashboard, opsOnly: true },
     { key: "sandboxes", label: "沙箱实例", icon: Box, count: activeCount },
     {
       key: "telemetry",
       label: "可观测性",
       icon: Activity,
       count: obs?.available ? `${targetsUp}/${targetsTotal}` : undefined,
+      opsOnly: true,
     },
-    { key: "models", label: "模型网关", icon: Cpu, count: callableModelCount },
+    { key: "models", label: "模型网关", icon: Cpu, count: callableModelCount, opsOnly: true },
     { key: "storage", label: "存储与接入", icon: Database, count: snapshotCount },
   ];
+  const navItems = allNavItems.filter((item) => !item.opsOnly || canViewOps);
 
   const rssLabel = formatRss(overview?.processRssBytes);
-  const extLinks = [
-    { label: "Grafana 监控", href: overview?.config.grafanaUrl },
-    { label: "Headlamp K8s", href: overview?.config.headlampUrl },
-    { label: "Gateway 后台", href: overview?.config.agentGatewayUiUrl },
-  ].filter((x): x is { label: string; href: string } => Boolean(x.href));
+  const extLinks = canViewOps
+    ? [
+        { label: "Grafana 监控", href: overview?.config.grafanaUrl },
+        { label: "Headlamp K8s", href: overview?.config.headlampUrl },
+        { label: "Gateway 后台", href: overview?.config.agentGatewayUiUrl },
+      ].filter((x): x is { label: string; href: string } => Boolean(x.href))
+    : [];
 
   return (
     <div className="flex min-h-screen" style={{ background: "var(--hc-bg)", color: "var(--hc-text)" }}>
@@ -295,7 +460,7 @@ export function App() {
             }}
           >
             <span className="hc-mono truncate" style={{ color: "var(--hc-text-2)" }}>
-              {overview?.tenantId || "tenant-dev"}
+              {overview?.tenantId || tokenInfo.tenantId || "tenant-dev"}
             </span>
             <span className="inline-flex shrink-0 items-center gap-1.5 text-[11px]">
               <span className={`hc-sdot ${error ? "hc-sdot-err" : "hc-sdot-ok"}`} />
@@ -318,7 +483,6 @@ export function App() {
             <h1 className="text-[15px] font-semibold tracking-tight">
               {navItems.find((n) => n.key === tab)?.label}
             </h1>
-            {/* Mobile quick tab bar */}
             <div className="flex items-center gap-1 md:hidden">
               {navItems.map((n) => (
                 <button
@@ -339,28 +503,29 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Clickable Alert & Scrape Health Pill */}
-            <button
-              type="button"
-              onClick={() => setAlertsOpen(true)}
-              className="inline-flex h-[30px] items-center gap-1.5 rounded-[7px] px-2.5 text-[11.5px] transition"
-              style={{
-                background: alertsFiring > 0 ? "var(--hc-err-soft)" : "var(--hc-surface-2)",
-                border: `1px solid ${alertsFiring > 0 ? "var(--hc-err)" : "var(--hc-border)"}`,
-                color: alertsFiring > 0 ? "var(--hc-err)" : "var(--hc-text-2)",
-                cursor: "pointer",
-              }}
-              title="查看 16 条告警规则与采集目标健康"
-            >
-              <Bell className="h-3 w-3" strokeWidth={1.8} />
-              <span className="hc-mono">
-                {obs?.available
-                  ? alertsFiring > 0
-                    ? `${alertsFiring} 告警`
-                    : `0 告警 · ${targetsUp}/${targetsTotal}`
-                  : "告警待连"}
-              </span>
-            </button>
+            {canViewOps && (
+              <button
+                type="button"
+                onClick={() => setAlertsOpen(true)}
+                className="inline-flex h-[30px] items-center gap-1.5 rounded-[7px] px-2.5 text-[11.5px] transition"
+                style={{
+                  background: alertsFiring > 0 ? "var(--hc-err-soft)" : "var(--hc-surface-2)",
+                  border: `1px solid ${alertsFiring > 0 ? "var(--hc-err)" : "var(--hc-border)"}`,
+                  color: alertsFiring > 0 ? "var(--hc-err)" : "var(--hc-text-2)",
+                  cursor: "pointer",
+                }}
+                title="查看 18 条告警规则与采集目标健康"
+              >
+                <Bell className="h-3 w-3" strokeWidth={1.8} />
+                <span className="hc-mono">
+                  {obs?.available
+                    ? alertsFiring > 0
+                      ? `${alertsFiring} 告警`
+                      : `0 告警 · ${targetsUp}/${targetsTotal}`
+                    : "告警待连"}
+                </span>
+              </button>
+            )}
 
             <div
               className="hidden h-[30px] items-center gap-1.5 rounded-[7px] px-2.5 text-[11.5px] sm:inline-flex"
@@ -372,7 +537,8 @@ export function App() {
             >
               <span className={`hc-sdot ${error ? "hc-sdot-err" : "hc-sdot-ok"}`} />
               <span className="hc-mono">
-                Rust Hub{rssLabel ? ` · ${rssLabel}` : overview ? ` · v${overview.version}` : ""}
+                {authMode}
+                {rssLabel ? ` · ${rssLabel}` : overview ? ` · v${overview.version}` : ""}
               </span>
             </div>
 
@@ -422,21 +588,23 @@ export function App() {
               }}
             >
               <span>
-                无法连接 Rust Hub ({conn.hubUrl || "same-origin"})：{error}
+                请求失败 ({conn.hubUrl || "same-origin"})：{error}
               </span>
-              <button
-                type="button"
-                className="hc-btn hc-btn-sm"
-                onClick={() => setTab("storage")}
-              >
-                检查连接配置
-              </button>
+              {!isStrictJwks && (
+                <button
+                  type="button"
+                  className="hc-btn hc-btn-sm"
+                  onClick={() => setTab("storage")}
+                >
+                  检查连接配置
+                </button>
+              )}
             </div>
           )}
 
           {overview ? (
             <>
-              {tab === "overview" && (
+              {tab === "overview" && canViewOps && (
                 <OverviewPage
                   overview={overview}
                   api={api}
@@ -483,7 +651,7 @@ export function App() {
                 />
               )}
 
-              {tab === "telemetry" && (
+              {tab === "telemetry" && canViewOps && (
                 <TelemetryPage
                   api={api}
                   layer={telemetryLayer}
@@ -493,7 +661,7 @@ export function App() {
                 />
               )}
 
-              {tab === "models" && (
+              {tab === "models" && canViewOps && (
                 <ModelsPage
                   agentGateway={overview.agentGateway}
                   usage={overview.usage}
@@ -510,6 +678,9 @@ export function App() {
                   overview={overview}
                   config={conn}
                   api={api}
+                  authMode={authMode}
+                  principalId={overview.principalId || tokenInfo.principalId}
+                  controlPlanePublicUrl={cpPublicUrl}
                   onLaunchFromWorkspace={(wsId) => {
                     setLaunchWorkspaceId(wsId);
                     setLaunchOpen(true);
@@ -548,12 +719,14 @@ export function App() {
         onClose={() => setHistorySession(null)}
       />
 
-      <AlertDrawer
-        open={alertsOpen}
-        observability={overview?.observability}
-        prometheusUrl={overview?.config.prometheusUrl}
-        onClose={() => setAlertsOpen(false)}
-      />
+      {canViewOps && (
+        <AlertDrawer
+          open={alertsOpen}
+          observability={overview?.observability}
+          prometheusUrl={overview?.config.prometheusUrl}
+          onClose={() => setAlertsOpen(false)}
+        />
+      )}
 
       {toast && (
         <div

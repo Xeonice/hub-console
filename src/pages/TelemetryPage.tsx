@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ExternalLink, RefreshCw } from "lucide-react";
 import type { HubApiClient } from "../api/client";
 import type {
+  McpToolMetric,
   ModelMetric,
   ObservabilitySummary,
   PodResourceMetric,
@@ -89,6 +90,7 @@ export function TelemetryPage({
   const pods = (summary.pods as PodResourceMetric[] | undefined) ?? observability?.pods ?? [];
   const volumes = (summary.volumes as VolumeMetric[] | undefined) ?? observability?.volumes ?? [];
   const models = (summary.models as ModelMetric[] | undefined) ?? observability?.modelMetrics ?? [];
+  const mcpTools = (summary.mcpTools as McpToolMetric[] | undefined) ?? [];
   const k8sHealth = (summary.k8sHealth as {
     oomKilled?: number;
     crashLoop?: number;
@@ -244,7 +246,7 @@ export function TelemetryPage({
                 ? `${(totals?.ttftP95Sec ?? slo?.ttftP95Sec)!.toFixed(2)} s`
                 : "—"
             }
-            sub="独立 Agent Gateway 实测"
+            sub="独立 Bifrost Gateway 实测"
           />
           <MetricTile
             label="生成速度 TPOT P95"
@@ -263,7 +265,7 @@ export function TelemetryPage({
           <MetricTile
             label="累计模型成本 (USD)"
             value={fmtUsd(totals?.costUsd ?? slo?.totalCostUsd ?? 0)}
-            sub={`活跃并发 ${slo?.gatewayActiveRequests ?? 0} · 限流 ${slo?.gatewayShedRequests ?? 0}`}
+            sub={`活跃并发 ${slo?.gatewayActiveRequests ?? 0} · 异常 ${slo?.gatewayShedRequests ?? 0}`}
           />
         </div>
       )}
@@ -460,8 +462,8 @@ export function TelemetryPage({
               models={models}
             />
             <LineAreaChart
-              title="Agent Gateway 请求吞吐与并发"
-              subtitle="独立代理 :8088 请求速率 (rpm) 与活跃并发"
+              title="Bifrost Gateway 请求吞吐、错误与并发"
+              subtitle="独立代理 :8088 请求/错误速率 (rpm) 与活跃并发"
               series={series.gatewayTraffic || []}
             />
           </div>
@@ -487,7 +489,7 @@ export function TelemetryPage({
                 模型级性能与成本明细
               </h3>
               <p className="mt-0.5 text-[11px]" style={{ color: "var(--hc-text-3)" }}>
-                数据来自独立 Agent Gateway `:15020/metrics` 实时聚合
+                数据来自独立 Bifrost Gateway `:15020/metrics` 实时聚合
               </p>
             </div>
             {models.length === 0 ? (
@@ -527,6 +529,58 @@ export function TelemetryPage({
                         <td className="hc-mono">{m.tpotP95Ms != null ? `${m.tpotP95Ms}ms` : "—"}</td>
                         <td className="hc-mono" style={{ textAlign: "right", color: "var(--hc-text)" }}>
                           {fmtUsd(m.costUsd)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="hc-card overflow-hidden">
+            <div className="px-[18px] py-3.5" style={{ borderBottom: "1px solid var(--hc-border)" }}>
+              <h3 className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--hc-text)" }}>
+                MCP 工具调用明细（Bifrost MCP Gateway）
+              </h3>
+              <p className="mt-0.5 text-[11px]" style={{ color: "var(--hc-text-3)" }}>
+                按上游 MCP Server 与工具维度统计调用次数、异常与 P95 耗时
+              </p>
+            </div>
+            {mcpTools.length === 0 ? (
+              <div className="py-8 text-center text-xs" style={{ color: "var(--hc-text-3)" }}>
+                暂无 MCP 工具调用记录（配置集中托管 MCP 并触发调用后自动汇总）
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="hc-table">
+                  <thead>
+                    <tr>
+                      <th>MCP Server</th>
+                      <th>工具名称</th>
+                      <th>调用次数</th>
+                      <th>异常数</th>
+                      <th style={{ textAlign: "right" }}>P95 耗时</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {mcpTools.map((t) => (
+                      <tr key={`${t.mcpClient}-${t.mcpToolName}`}>
+                        <td>
+                          <span className="hc-tag">{t.mcpClient || "mcp"}</span>
+                        </td>
+                        <td className="hc-mono font-medium" style={{ color: "var(--hc-text)" }}>
+                          {t.mcpToolName || "—"}
+                        </td>
+                        <td className="hc-mono">{t.calls.toLocaleString()}</td>
+                        <td
+                          className="hc-mono"
+                          style={{ color: t.errors > 0 ? "var(--hc-err)" : "var(--hc-text-3)" }}
+                        >
+                          {t.errors}
+                        </td>
+                        <td className="hc-mono" style={{ textAlign: "right", color: "var(--hc-text)" }}>
+                          {t.p95Ms != null ? `${t.p95Ms} ms` : "—"}
                         </td>
                       </tr>
                     ))}
